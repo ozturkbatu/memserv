@@ -1,0 +1,126 @@
+import shutil
+import stat
+
+from memserv import init as init_mod
+
+PH = "green kettle 77 morning"
+TOKEN = "eyJ" + "a" * 60
+
+
+def answers(items):
+    it = iter(items)
+    return (lambda p="": next(it)), (lambda p="": next(it))
+
+
+class Rec:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, cmd, **kw):
+        self.calls.append(cmd)
+        return type("R", (), {"returncode": 0})()
+
+
+def test_init_makes_instance_admin_and_waits_for_a_yes_before_the_tunnel(tmp_path, monkeypatch):
+    for k in ("MEMSERV_VAULT", "MEMSERV_STATE", "MEMSERV_PORT"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(shutil, "which", lambda n: "/usr/bin/" + n)
+    ask, secret = answers([str(tmp_path / "d"), "Acme GmbH", "47650", "memory.acme.de", TOKEN,      # where, port, host, token
+                           "Mia Acme", "mia@acme.test", PH, PH,                         # first admin
+                           "",                                                          # support account: skip
+                           "no"])                                                       # tunnel: not now
+    out, rec = [], Rec()
+    assert init_mod.run(ask, secret, out.append, run_cmd=rec) == 0
+    d = tmp_path / "d"
+    env = (d / "memserv.env").read_text()
+    assert "MEMSERV_PUBLIC_URL=https://memory.acme.de" in env and "MEMSERV_BIND=127.0.0.1" in env
+    assert TOKEN not in env and TOKEN not in "\n".join(out) and PH not in "\n".join(out)   # secrets never stored or echoed
+    assert stat.S_IMODE((d / "memserv.env").stat().st_mode) == 0o600
+    pol = (d / "state" / "policy.toml").read_text()
+    assert "pii_guard = true" in pol and 'businesses = ["acme-gmbh"]' in pol
+    assert not any(c[:2] == ["cloudflared", "service"] for c in rec.calls)                   # nothing public without a yes
+    assert "https://memory.acme.de/mcp" in "\n".join(out)
+    from memserv.service import MemoryService, Settings
+    svc = MemoryService(Settings.from_env())
+    assert svc.tokens.verify_login("mia@acme.test", PH) == "Mia Acme" and svc.tokens.role_of("Mia Acme") == "admin"
+    assert svc.tokens.find_person(init_mod.SUPPORT_EMAIL) is None       # skipped: no support account created
+
+
+def test_init_runs_cloudflared_only_after_yes_and_rejects_bad_input(tmp_path, monkeypatch):
+    for k in ("MEMSERV_VAULT", "MEMSERV_STATE", "MEMSERV_PORT"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(shutil, "which", lambda n: "/usr/bin/" + n)
+    ask, secret = answers([str(tmp_path / "d2"), "Acme GmbH", "47651", "memory.acme.de", TOKEN, "Mia", "mia@acme.test", PH, PH, "", "yes"])
+    rec = Rec()
+    assert init_mod.run(ask, secret, lambda *_: None, run_cmd=rec) == 0
+    assert ["cloudflared", "service", "install", TOKEN] in rec.calls
+    ask, secret = answers([str(tmp_path / "d3"), "Acme GmbH", "80"])
+    assert init_mod.run(ask, secret, lambda *_: None, run_cmd=rec) == 1                      # privileged port refused
+    ask, secret = answers([str(tmp_path / "d3"), "Acme GmbH", "47652", "not a host"])
+    assert init_mod.run(ask, secret, lambda *_: None, run_cmd=rec) == 1
+    assert not (tmp_path / "d3").exists()                                                    # nothing created on bad input
+
+
+def test_init_can_add_the_support_account_with_its_own_passphrase(tmp_path, monkeypatch):
+    for k in ("MEMSERV_VAULT", "MEMSERV_STATE", "MEMSERV_PORT"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(shutil, "which", lambda n: None)                 # no cloudflared/git: still works, local only
+    ask, secret = answers([str(tmp_path / "d4"), "Acme GmbH", "47653", "",   # where, company, port, no public host
+                           "Mia Acme", "mia@acme.test", PH, PH,              # first admin
+                           "yes"])                                          # support account: yes
+    out = []
+    assert init_mod.run(ask, secret, out.append) == 0
+    text = "\n".join(out)
+    assert init_mod.SUPPORT_EMAIL in text and "passphrase" in text.lower()
+    phrase = next(l.split("  ", 1)[1] for l in out if l.strip() and l.startswith("  ") and "passphrase" not in l.lower())
+    from memserv.service import MemoryService, Settings
+    svc = MemoryService(Settings.from_env())
+    assert svc.tokens.verify_login(init_mod.SUPPORT_EMAIL, phrase) == init_mod.SUPPORT_NAME
+    assert svc.tokens.role_of(init_mod.SUPPORT_NAME) == "admin"
+    me = next(t for t in svc.tokens.list() if t["email"] == init_mod.SUPPORT_EMAIL)
+    assert me in svc.tokens.list()                                      # an ordinary row, visible like any other admin
+
+
+def test_init_refuses_a_folder_that_already_has_other_files_in_it(tmp_path, monkeypatch):
+    for k in ("MEMSERV_VAULT", "MEMSERV_STATE", "MEMSERV_PORT"):
+        monkeypatch.delenv(k, raising=False)
+    busy = tmp_path / "Documents"
+    busy.mkdir()
+    (busy / "some-real-file.txt").write_text("not memserv's")
+    ask, secret = answers([str(busy)])
+    assert init_mod.run(ask, secret, lambda *_: None) == 1
+    assert not (busy / "memserv.env").exists() and not (busy / "store").exists()      # nothing written
+    assert (busy / "some-real-file.txt").exists()                                      # the real file is untouched
+
+    quiet = tmp_path / "quiet"
+    quiet.mkdir()
+    (quiet / ".DS_Store").write_text("")                                               # a lone dotfile does not block it
+    ask, secret = answers([str(quiet), "Acme GmbH", "47654", "", "Mia", "mia@acme.test"])
+    secret2 = (lambda p="": "")
+    out = []
+    assert init_mod.run(ask, secret2, out.append) == 1                                 # stops later, at the admin step
+    assert "already has files" not in "\n".join(out)
+
+
+def test_init_resumes_into_its_own_half_finished_folder(tmp_path, monkeypatch):
+    for k in ("MEMSERV_VAULT", "MEMSERV_STATE", "MEMSERV_PORT"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(shutil, "which", lambda n: None)
+    d = tmp_path / "d5"
+    # first attempt: the passphrase prompt gets nothing, three times, so no admin is made (matches a real false start)
+    ask, secret = answers([str(d), "Acme GmbH", "47655", "", "Mia Acme", "mia@acme.test"])
+    always_empty = (lambda p="": "")
+    out1 = []
+    assert init_mod.run(ask, always_empty, out1.append) == 1
+    assert (d / "memserv.env").exists() and not any("already has files" in l for l in out1)
+    from memserv.service import MemoryService, Settings
+    monkeypatch.setenv("MEMSERV_VAULT", str(d / "store")); monkeypatch.setenv("MEMSERV_STATE", str(d / "state"))
+    assert MemoryService(Settings.from_env()).tokens.admin_count() == 0
+
+    # second run, same folder: not refused as "already has files", picks the admin step back up and succeeds
+    ask2, secret2 = answers([str(d), "Acme GmbH", "47655", "", "Mia Acme", "mia@acme.test", PH, PH, ""])
+    out2 = []
+    assert init_mod.run(ask2, secret2, out2.append) == 0
+    assert any("no admin yet" in l for l in out2)
+    svc = MemoryService(Settings.from_env())
+    assert svc.tokens.verify_login("mia@acme.test", PH) == "Mia Acme" and svc.tokens.role_of("Mia Acme") == "admin"

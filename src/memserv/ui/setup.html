@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Choose your passphrase</title>
+<link rel="stylesheet" href="/ui/style.css">
+</head>
+<body class="plain">
+<main id="page">
+  <h1>Welcome to your company memory</h1>
+  <p id="state" class="hint">Loading ...</p>
+  <section id="act" class="confirm hidden">
+    <p>Choose a passphrase. It is your personal key to this memory: you use it to approve things and to open the company
+       map. A short sentence is easy to remember and hard to guess, for example three words you like and a number.</p>
+    <p class="hint">Keep it somewhere safe, such as your password manager. Never give it to an assistant or paste it into a chat.
+       If you forget it, ask the person who set this up for a new link.</p>
+    <input id="p1" type="password" autocomplete="new-password" placeholder="Your passphrase" spellcheck="false">
+    <input id="p2" type="password" autocomplete="new-password" placeholder="Type it once more" spellcheck="false">
+    <button id="go">SAVE MY PASSPHRASE</button>
+    <p id="err" class="err"></p>
+  </section>
+  <p id="done" class="ok hidden"></p>
+</main>
+<script src="/ui/setup.js"></script>
+</body>
+</html>

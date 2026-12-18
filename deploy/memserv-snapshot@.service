@@ -1,0 +1,13 @@
+[Unit]
+Description=memserv instance %i: commit all store changes to the local git history
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/memserv/%i.env
+ExecStart=/opt/memserv/venv/bin/memserv snapshot
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/memserv/%i
+PrivateTmp=true
+MemoryMax=512M

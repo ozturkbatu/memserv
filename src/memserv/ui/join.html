@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Join your team's company memory</title>
+<link rel="stylesheet" href="/ui/style.css">
+</head>
+<body class="plain">
+<main id="page">
+  <h1>Join your team's company memory</h1>
+  <p id="state" class="hint">Loading ...</p>
+  <section id="act" class="confirm hidden">
+    <p>Create your personal sign-in. You will use your email and passphrase to approve the assistant (ChatGPT or Claude)
+       and to open the company map.</p>
+    <input id="name" type="text" autocomplete="name" placeholder="Your name" spellcheck="false">
+    <input id="email" type="email" autocomplete="email" placeholder="Your work email" spellcheck="false">
+    <p class="hint">Choose a passphrase: a short sentence is easy to remember and hard to guess. Keep it somewhere safe. Never type it
+       into a chat with an assistant.</p>
+    <input id="p1" type="password" autocomplete="new-password" placeholder="Your passphrase" spellcheck="false">
+    <input id="p2" type="password" autocomplete="new-password" placeholder="Type it once more" spellcheck="false">
+    <button id="go">JOIN</button>
+    <p id="err" class="err"></p>
+  </section>
+  <p id="done" class="ok hidden"></p>
+</main>
+<script src="/ui/join.js"></script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Confirm your business ontology</title>
+<link rel="stylesheet" href="/ui/style.css">
+</head>
+<body class="plain">
+<main id="page">
+  <h1>Confirm how memserv understands your business</h1>
+  <p id="state" class="hint">Loading ...</p>
+  <section id="doc" class="note hidden"></section>
+  <section id="act" class="confirm hidden">
+    <p>Read the summary above. If it is right, confirm it with <b>your email and personal passphrase</b>. Only an admin can do this. Never give it to an assistant or paste it into a chat.</p>
+    <input id="email" type="email" autocomplete="username" placeholder="Your email" spellcheck="false">
+    <input id="key" type="password" autocomplete="current-password" placeholder="Your passphrase" spellcheck="false">
+    <p class="hint">No passphrase yet, or forgotten? Ask your admin.</p>
+    <button id="go">CONFIRM</button>
+    <p id="err" class="err"></p>
+  </section>
+  <p id="done" class="ok hidden"></p>
+</main>
+<script src="/ui/md.js"></script>
+<script src="/ui/confirm.js"></script>
+</body>
+</html>

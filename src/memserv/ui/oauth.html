@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Connect to your company memory</title>
+<link rel="stylesheet" href="/ui/style.css">
+</head>
+<body class="plain">
+<main id="page">
+  <h1>Connect to your company memory</h1>
+  <p id="state" class="hint">Loading ...</p>
+  <section id="act" class="confirm hidden">
+    <p><b id="who"></b> asks to use your company memory on your behalf.</p>
+    <ul>
+      <li>It can read what you can read and add notes where you may write.</li>
+      <li>It cannot confirm the company structure for you, change who has access, or read anything you cannot.</li>
+      <li>You can end this connection at any time by asking the person who set up memserv for you.</li>
+    </ul>
+    <p>To allow it, enter your email and personal passphrase. Only enter it on this page.</p>
+    <input id="email" type="email" autocomplete="username" placeholder="Your email" spellcheck="false">
+    <input id="key" type="password" autocomplete="current-password" placeholder="Your passphrase" spellcheck="false">
+    <button id="go">ALLOW</button>
+    <p id="err" class="err"></p>
+  </section>
+</main>
+<script src="/ui/oauth.js"></script>
+</body>
+</html>

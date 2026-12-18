@@ -1,0 +1,29 @@
+[Unit]
+Description=memserv instance %i (MCP + REST), tailnet only
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+# Per-instance settings: /etc/memserv/%i.env (store, state, bind, port, allowed hosts).
+# Per-instance user and extra writable paths: /etc/systemd/system/memserv@%i.service.d/instance.conf
+EnvironmentFile=/etc/memserv/%i.env
+ExecStart=/opt/memserv/venv/bin/memserv serve
+Restart=always
+RestartSec=5
+MemoryMax=512M
+CPUQuota=50%
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/memserv/%i
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

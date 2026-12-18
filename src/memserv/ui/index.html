@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Memory Graph</title>
+<link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+<div id="graph"></div>
+
+<div id="login" class="card center">
+  <h1>MEMORY GRAPH</h1>
+  <p class="hint">Paste a read-only viewer token. It stays in this tab only.</p>
+  <input id="tok" type="password" autocomplete="off" placeholder="msv_..." spellcheck="false">
+  <button id="go">OPEN</button>
+  <p id="err" class="err"></p>
+</div>
+
+<aside id="side" class="hidden">
+  <header><h1>MEMORY GRAPH</h1><span id="live" title="live updates"></span></header>
+  <div id="count"></div>
+
+  <section>
+    <h3>Business</h3>
+    <div id="f-business" class="chips"></div>
+  </section>
+
+  <section>
+    <h3>Neighbourhood</h3>
+    <p id="nb-hint" class="hint"></p>
+    <label class="row">depth <input type="range" id="depth" min="1" max="5" value="2" disabled><span id="depthv">2</span></label>
+    <button id="nb-clear" class="hidden">CLEAR</button>
+  </section>
+
+  <details>
+    <summary>More</summary>
+    <h3>Type</h3><div id="f-type" class="chips"></div>
+    <h3>Edges</h3><div id="f-kind" class="chips"></div>
+    <label class="row"><input type="checkbox" id="retired"> archived and superseded</label>
+    <label class="row"><input type="checkbox" id="labels" checked> labels</label>
+    <label class="row"><input type="checkbox" id="twinkle" checked> twinkle</label>
+  </details>
+
+  <div class="foot"><button id="reset">SHOW ALL</button><button id="center" title="Zoom out and centre the graph (key C)">CENTER VIEW</button></div>
+</aside>
+
+<aside id="find" class="hidden">
+  <input id="q" type="search" placeholder="Search notes" spellcheck="false" autocomplete="off">
+  <div id="hits"></div>
+</aside>
+
+<button id="sidetoggle" class="handle hidden" title="Hide or show the left sidebar" aria-label="toggle left sidebar">‹</button>
+
+<div id="popup" class="hidden">
+  <div class="card" id="note">
+    <button id="close" aria-label="close">×</button>
+    <h2 id="d-title"></h2>
+    <div id="d-meta"></div>
+    <div class="actions"><button id="d-nb">SHOW NEIGHBOURHOOD</button><button id="d-path">PATH TO…</button><button id="d-links-btn">SHOW LINKS</button></div>
+    <div id="d-text"></div>
+    <label class="row rawrow"><input type="checkbox" id="raw"> raw markdown</label>
+  </div>
+  <div id="linkspop">
+    <div class="card small">
+      <button id="links-close" aria-label="close links">×</button>
+      <h3 id="links-title">Links</h3>
+      <ul id="d-links"></ul>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="hidden"><span id="toast-text"></span><button id="toast-x" aria-label="dismiss">×</button></div>
+<div id="tip" class="hidden"></div>
+<script src="/ui/vendor.js"></script>
+<script src="/ui/md.js"></script>
+<script src="/ui/app.js"></script>
+</body>
+</html>

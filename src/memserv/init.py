@@ -1,0 +1,167 @@
+"""`memserv init`: guided setup of one instance on this machine (a VPS, a Mac mini, any always-on computer).
+
+It creates the store and settings, the first admin, and (optionally) hands a Cloudflare tunnel token to cloudflared
+so the instance gets its public address. It touches nothing outside the data folder except the tunnel service,
+and only after the person says yes."""
+from __future__ import annotations
+
+import getpass
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Callable
+
+from .admin import create_first_admin
+from .auth import random_passphrase
+
+HOST_RE = re.compile(r"^(?=.{4,100}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$")
+TOKEN_RE = re.compile(r"^[A-Za-z0-9_\-=.]{40,2000}$")
+SUPPORT_NAME = "Marketitive Support"
+SUPPORT_EMAIL = "support@marketitive.com"
+
+
+def env_text(data: Path, port: int, host: str) -> str:
+    hosts = [f"127.0.0.1:{port}", f"localhost:{port}"] + ([host] if host else [])
+    lines = [f"MEMSERV_VAULT={data}/store", f"MEMSERV_STATE={data}/state", "MEMSERV_BIND=127.0.0.1", f"MEMSERV_PORT={port}",
+             f"MEMSERV_ALLOWED_HOSTS={','.join(hosts)}"]
+    if host:
+        lines.append(f"MEMSERV_PUBLIC_URL=https://{host}")
+    return "\n".join(lines) + "\n"
+
+
+POLICY = """# Settings for this company's memory. Safe defaults for a business that works through ChatGPT or Claude.
+pii_guard = true            # refuse IBANs, card numbers and tax ids in notes; no personal data belongs here
+
+[roles.user]                # what a normal team member may write (admins may write everywhere)
+read = ["**"]
+write = ["Agent Output/**", "Decisions/**", "00 OS/04 Sessions/**"]
+"""
+
+SYSTEMD = """[Unit]
+Description=memserv company memory
+After=network-online.target
+
+[Service]
+EnvironmentFile={data}/memserv.env
+ExecStart={exe} serve
+Restart=on-failure
+User={user}
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+LAUNCHD = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.memserv.server</string>
+  <key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>set -a; . {data}/memserv.env; exec {exe} serve</string></array>
+  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+</dict></plist>
+"""
+
+
+def run(ask: Callable[[str], str] = input, secret: Callable[[str], str] = getpass.getpass, say=print,
+        data_dir: str | None = None, run_cmd=subprocess.run) -> int:
+    say("memserv setup. It takes about five minutes and you can stop at any time.\n")
+    data = Path(data_dir or ask("Where should the company memory live? [~/memserv-data] ").strip() or "~/memserv-data").expanduser().resolve()
+    resuming = (data / "memserv.env").exists()
+    if resuming:
+        os.environ.update({"MEMSERV_VAULT": str(data / "store"), "MEMSERV_STATE": str(data / "state")})
+        from .service import MemoryService, Settings
+        probe = MemoryService(Settings.from_env())
+        if probe.tokens.admin_count() > 0:
+            say(f"{data} is already set up. Use `memserv admin` to manage it.")
+            return 1
+        say(f"\n{data} was started before but has no admin yet. Picking up where that left off.\n")
+    OWN_FILES = {"store", "state", "memserv.env", "memserv.service", "com.memserv.server.plist"}
+    if data.exists() and any(p.name not in OWN_FILES and not p.name.startswith(".") for p in data.iterdir()):
+        say(f"\n{data} already has files in it that are not memserv's. To keep memserv's files separate from yours,")
+        say("pick an empty or new folder instead, for example ~/memserv-data, and run `memserv init` again.")
+        return 1
+    company = ask("Company name (for example Acme GmbH): ").strip()
+    slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-")
+    if not slug:
+        say("Please enter the company name.")
+        return 1
+    port_s = ask("Local port [47600] ").strip() or "47600"
+    if not port_s.isdigit() or not 1024 <= int(port_s) <= 65535:
+        say("The port must be a number between 1024 and 65535.")
+        return 1
+    port = int(port_s)
+
+    say("\nPublic address: ChatGPT and Claude reach your memory through a Cloudflare tunnel.")
+    say("In Cloudflare (Zero Trust > Networks > Tunnels) create a tunnel, add a public hostname such as memory.yourcompany.com")
+    say(f"pointing to http://localhost:{port}, and copy the tunnel token. Leave this empty to set it up later.")
+    host = ask("Public hostname (for example memory.yourcompany.com) [skip] ").strip().lower()
+    if host and not HOST_RE.match(host):
+        say("That does not look like a hostname. Run init again with something like memory.yourcompany.com.")
+        return 1
+    tunnel_token = ""
+    if host:
+        tunnel_token = secret("Tunnel token (hidden, not stored in the memory) [skip] ").strip()
+        if tunnel_token and not TOKEN_RE.match(tunnel_token):
+            say("That does not look like a Cloudflare tunnel token. Skipping the tunnel; nothing was made public.")
+            tunnel_token = ""
+
+    for sub in ("store", "state"):
+        (data / sub).mkdir(parents=True, exist_ok=True)
+    os.chmod(data, 0o700)
+    (data / "store").joinpath(".gitignore").write_text("")
+    if shutil.which("git") and not (data / "store" / ".git").exists():
+        run_cmd(["git", "-C", str(data / "store"), "init", "-q"], check=False)
+    (data / "memserv.env").write_text(env_text(data, port, host))
+    os.chmod(data / "memserv.env", 0o600)
+    (data / "state" / "policy.toml").write_text(f'businesses = ["{slug}"]\n' + POLICY)
+
+    os.environ.update({"MEMSERV_VAULT": str(data / "store"), "MEMSERV_STATE": str(data / "state"), "MEMSERV_PORT": str(port)})
+    from .service import MemoryService, Settings
+    svc = MemoryService(Settings.from_env())
+    if create_first_admin(svc, ask, secret, say) is None:
+        say("Setup stopped before the admin was created. Run `memserv init` again.")
+        return 1
+
+    say(f"\nOptional: a {SUPPORT_NAME} account lets you get help from us if setup or anything else goes wrong.")
+    say("We get no access unless you choose to share its passphrase with us yourself, and you can reset that")
+    say("passphrase or remove the account at any time in `memserv admin`.")
+    if ask("Add it now? Type yes, or press enter to skip: ").strip().lower() == "yes":
+        phrase = random_passphrase()
+        err = svc.tokens.add_person(SUPPORT_NAME, SUPPORT_EMAIL, phrase, "admin", ("**",), ("**",), "private")
+        if err:
+            say(err)
+        else:
+            say(f"\nCreated. If you ever want our help, email {SUPPORT_EMAIL} and share this passphrase when we ask for it:")
+            say(f"  {phrase}")
+            say("We do not store it anywhere ourselves at this step; keep it until you need it.")
+
+    exe = shutil.which("memserv") or f"{sys.executable} -m memserv.cli"
+    unit = (data / ("com.memserv.server.plist" if sys.platform == "darwin" else "memserv.service"))
+    unit.write_text((LAUNCHD if sys.platform == "darwin" else SYSTEMD).format(data=data, exe=exe, user=getpass.getuser()))
+
+    say("\nTo keep memserv running (so it survives restarts):")
+    if sys.platform == "darwin":
+        say(f"  cp {unit} ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/{unit.name}")
+    else:
+        say(f"  sudo cp {unit} /etc/systemd/system/ && sudo systemctl enable --now memserv")
+    say(f"To try it now:  set -a; . {data}/memserv.env; set +a; {exe} serve")
+
+    if tunnel_token:
+        if not shutil.which("cloudflared"):
+            say("\ncloudflared is not installed. Install it first (https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/),")
+            say("then run: cloudflared service install <your tunnel token>")
+        elif ask(f"\nInstall the tunnel service now? This makes https://{host} reachable from the internet. Type yes: ").strip().lower() == "yes":
+            r = run_cmd(["cloudflared", "service", "install", tunnel_token], check=False)
+            say("Tunnel service installed." if getattr(r, "returncode", 1) == 0 else "cloudflared reported a problem; the command above can be run by hand.")
+        else:
+            say("Tunnel not installed. Nothing is public yet.")
+    elif host:
+        say(f"\nNo tunnel token given, so https://{host} will not work until the tunnel is installed.")
+
+    base = f"https://{host}" if host else f"http://127.0.0.1:{port}"
+    say(f"\nDone. Connector address for ChatGPT or Claude: {base}/mcp")
+    say("Next: start memserv, then open ChatGPT or Claude and add the connector with that address.")
+    say("Manage people and invite links any time with: memserv admin")
+    return 0

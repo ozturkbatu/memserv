@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Company memory</title>
+<link rel="stylesheet" href="/ui/style.css">
+</head>
+<body class="company">
+<div id="login" class="card center">
+  <h1>COMPANY MEMORY</h1>
+  <p class="hint">Sign in with your email and passphrase to open the map.</p>
+  <input id="em" type="email" autocomplete="username" placeholder="Your email" spellcheck="false">
+  <input id="tok" type="password" autocomplete="current-password" placeholder="Your passphrase" spellcheck="false">
+  <button id="go">OPEN</button>
+  <p id="err" class="err"></p>
+</div>
+
+<header id="bar" class="hidden">
+  <div><h1 id="co">Company memory</h1><p id="proof"></p></div>
+  <div class="right"><input id="q" type="search" placeholder="Find a note" spellcheck="false" autocomplete="off"><p id="who"></p></div>
+</header>
+<svg id="map" class="hidden" role="img" aria-label="Map of the company memory"></svg>
+<div id="legend" class="hidden"></div>
+<aside id="panel" class="hidden">
+  <button id="pclose" aria-label="close">×</button>
+  <h2 id="p-title"></h2>
+  <div id="p-meta"></div>
+  <div id="p-text" class="note"></div>
+</aside>
+<div id="tip" class="hidden"></div>
+<script src="/ui/md.js"></script>
+<script src="/ui/company.js"></script>
+</body>
+</html>
