@@ -60,7 +60,7 @@ After=network-online.target
 
 [Service]
 EnvironmentFile={envfile}
-ExecStart=cloudflared tunnel run --no-autoupdate
+ExecStart=cloudflared --no-autoupdate tunnel run
 Restart=on-failure
 User={user}
 

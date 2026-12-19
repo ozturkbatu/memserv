@@ -89,7 +89,7 @@ def test_init_installs_its_own_tunnel_service_when_one_already_runs(tmp_path, mo
     assert env == f"TUNNEL_TOKEN={TOKEN}\n"
     assert stat.S_IMODE((tmp_path / "d5" / "cloudflared.env").stat().st_mode) == 0o600
     unit = (tmp_path / "d5" / unit_name).read_text()
-    assert "ExecStart=cloudflared tunnel run" in unit and str(tmp_path / "d5" / "cloudflared.env") in unit
+    assert "ExecStart=cloudflared --no-autoupdate tunnel run" in unit and str(tmp_path / "d5" / "cloudflared.env") in unit
 
 
 def test_init_can_add_the_support_account_with_its_own_passphrase(tmp_path, monkeypatch):
