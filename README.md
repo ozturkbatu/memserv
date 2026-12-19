@@ -98,6 +98,9 @@ memserv push STAGING --prefix Name --server URL --token-file F                  
 - `MEMSERV_PUBLIC_URL` sets the base of those links when the server is reached under another address.
 - Locked out entirely (every admin forgot their passphrase)? See `docs/support.md`: `memserv rescue --email ...` creates or
   resets one ordinary admin account, but only from a shell on the machine the instance runs on.
+- Every command (`admin`, `serve`, `backup`, `rescue`, ...) finds `~/memserv-data` on its own, from any directory, with
+  no manual `source memserv.env` step. A second instance on the same machine: set `MEMSERV_HOME` to its data folder, or
+  export `MEMSERV_VAULT`/`MEMSERV_STATE` yourself (either always wins over the default).
 - `memserv admin` opens as a full terminal UI in a real terminal: a people table, invite links, connected assistants and
   status, navigated with the mouse, arrow keys or the number keys shown. `memserv admin --plain` gives the older
   type-an-answer version instead (also used automatically over a script or a plain pipe); `--reset-passphrase EMAIL`

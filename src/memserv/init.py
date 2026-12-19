@@ -191,7 +191,10 @@ def run(ask: Callable[[str], str] = input, secret: Callable[[str], str] = getpas
         say(f"  cp {unit} ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/{unit.name}")
     else:
         say(f"  sudo cp {unit} /etc/systemd/system/ && sudo systemctl enable --now memserv")
-    say(f"To try it now:  set -a; . {data}/memserv.env; set +a; {exe} serve")
+    if data == Path("~/memserv-data").expanduser():
+        say(f"To try it now:  {exe} serve")
+    else:
+        say(f"To try it now:  MEMSERV_HOME={data} {exe} serve")
 
     if tunnel_token:
         if not shutil.which("cloudflared"):

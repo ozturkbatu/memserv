@@ -19,6 +19,24 @@ from .write import WriteError, Writer
 PROTOCOL_CANDIDATES = ("00 OS/02 Agent/Vault Protocol.md", "CLAUDE.md")
 
 
+def _load_default_env() -> None:
+    """So `memserv admin`/`serve`/etc. work from any shell, any directory, with no manual `source` step.
+    Only fills in what the environment doesn't already set, so an explicit export or a systemd
+    EnvironmentFile (a second instance on the same machine) always wins."""
+    if os.environ.get("MEMSERV_VAULT"):
+        return
+    home = Path(os.environ.get("MEMSERV_HOME", "~/memserv-data")).expanduser()
+    env_file = home / "memserv.env"
+    if not env_file.is_file():
+        return
+    for line in env_file.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip())
+
+
 class NotFound(Exception):
     pass
 
@@ -35,6 +53,7 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
+        _load_default_env()
         vault = Path(os.environ.get("MEMSERV_VAULT", "")).expanduser()
         state = Path(os.environ.get("MEMSERV_STATE", "~/.memserv")).expanduser()
         if not str(vault) or str(vault) == ".":
