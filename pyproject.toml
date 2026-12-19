@@ -1,6 +1,6 @@
 [project]
 name = "memserv"
-version = "0.7.7"
+version = "0.7.8"
 description = "memserv: harness-agnostic memory over a Markdown store: MCP, REST and CLI."
 readme = "README.md"
 requires-python = ">=3.12"

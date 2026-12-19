@@ -32,14 +32,16 @@
   function build(graph) {
     const notes = graph.nodes;
     const ont = notes.find((n) => n.type === "ontology" && n.status === "confirmed") || notes.find((n) => n.type === "ontology");
-    const rest = notes.filter((n) => n !== ont);
+    const business = (ont && ont.business) || (notes.find((n) => n !== ont) || {}).business || "company";
+    // This is one company's map: leave out notes filed under other businesses (for example a shared
+    // session-log folder), so a handful of cross-business notes can't collapse every real folder into one.
+    const rest = notes.filter((n) => n !== ont && n.business === business);
     // The company's own folder is the first path segment all notes share (e.g. "Nordlicht/"). Areas are the next level.
     const first = new Set(rest.map((n) => n.path.split("/")[0]));
     const lead = first.size === 1 ? [...first][0] : null;
     const segs = (n) => { const s = n.path.split("/"); if (lead) s.shift(); s.pop(); return s; };
     nodes = []; links = []; byId = new Map();
     const add = (n) => { nodes.push(n); byId.set(n.id, n); return n; };
-    const business = (ont && ont.business) || (rest[0] && rest[0].business) || "company";
     root = add({ id: "root", kind: "root", title: ont ? ont.title : business, note: ont, r: 20, color: "#e8cf8f", label: ont ? ont.title : business });
     const areas = new Map(), subs = new Map();
     const colorOf = (a) => PALETTE[[...areas.keys()].indexOf(a) % PALETTE.length];
@@ -209,10 +211,9 @@
     } catch (e) { txt.textContent = "(could not load: " + e.message + ")"; }
   }
 
-  function proof(graph, ctx, areaCount) {
+  function proof(ctx, noteCount, areaCount, linkCount) {
     const p = $("proof"); p.textContent = "";
-    const notes = graph.nodes.filter((n) => n.type !== "ontology").length;
-    const parts = [`${notes} notes`, `${areaCount} areas`, `${graph.edges.length} links between notes`];
+    const parts = [`${noteCount} notes`, `${areaCount} areas`, `${linkCount} links between notes`];
     p.appendChild(document.createTextNode(parts.join(" · ") + " · "));
     const s = document.createElement("span");
     if (ctx.ont && ctx.ont.status === "confirmed") { s.className = "ok"; s.textContent = "structure confirmed by the owner"; ctx.ont.__badge = s; }
@@ -250,7 +251,8 @@
       const biz = (ctx.ont && ctx.ont.business) || (graph.nodes[0] && graph.nodes[0].business) || "company";
       $("co").textContent = biz.charAt(0).toUpperCase() + biz.slice(1) + " · company memory";
       draw(); view = { x: innerWidth / 2, y: innerHeight / 2 + 20, k: Math.min(1, Math.min(innerWidth, innerHeight) / 760) }; transform();
-      proof(graph, ctx, nodes.filter((n) => n.kind === "area").length); legend(ctx);
+      proof(ctx, nodes.filter((n) => n.kind === "note").length, nodes.filter((n) => n.kind === "area").length,
+            links.filter((l) => l.kind === "link").length); legend(ctx);
       getJSON("/v1/me").then((m) => {
         const w = $("who"); w.textContent = "Signed in as " + m.name + " · ";
         const a = document.createElement("a"); a.href = "#"; a.textContent = "Sign out";
