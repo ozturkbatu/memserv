@@ -152,9 +152,12 @@ def _connectors(svc, ask, say):
 
 
 def _status(svc, say):
+    import os
     say(f"  address: {svc.base_url()}")
     st = svc.index.stats(LOCAL_ADMIN)
     say(f"  people: {len([t for t in svc.tokens.list() if t.get('email')])}   notes: {st.get('notes', st.get('total', '?'))}")
+    if os.environ.get("MEMSERV_MANAGED_INTEREST", "").strip().lower() == "yes":
+        say("  managed service: interest noted at setup (no signup exists yet)")
 
 
 def _retired_notes(svc, me, ask, say):

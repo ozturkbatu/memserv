@@ -28,6 +28,7 @@ def test_init_makes_instance_admin_and_waits_for_a_yes_before_the_tunnel(tmp_pat
     ask, secret = answers([str(tmp_path / "d"), "Acme GmbH", "47650", "memory.acme.de", TOKEN,      # where, port, host, token
                            "Mia Acme", "mia@acme.test", PH, PH,                         # first admin
                            "",                                                          # support account: skip
+                           "",                                                          # managed-service interest: skip
                            "no"])                                                       # tunnel: not now
     out, rec = [], Rec()
     assert init_mod.run(ask, secret, out.append, run_cmd=rec) == 0
@@ -73,7 +74,7 @@ def test_init_records_source_checkout_when_run_from_one(tmp_path, monkeypatch):
     (clone / ".git").mkdir()
     (clone / "pyproject.toml").write_text('[project]\nname = "memserv"\n')
     monkeypatch.chdir(clone)
-    ask, secret = answers([str(tmp_path / "d9"), "Acme GmbH", "47656", "", "Mia", "mia@acme.test", PH, PH, ""])
+    ask, secret = answers([str(tmp_path / "d9"), "Acme GmbH", "47656", "", "Mia", "mia@acme.test", PH, PH, "", ""])
     assert init_mod.run(ask, secret, lambda *_: None) == 0
     env = (tmp_path / "d9" / "memserv.env").read_text()
     assert f"MEMSERV_SOURCE={clone}" in env
@@ -83,7 +84,7 @@ def test_init_runs_cloudflared_only_after_yes_and_rejects_bad_input(tmp_path, mo
     for k in ("MEMSERV_VAULT", "MEMSERV_STATE", "MEMSERV_PORT"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(shutil, "which", lambda n: "/usr/bin/" + n)
-    ask, secret = answers([str(tmp_path / "d2"), "Acme GmbH", "47651", "memory.acme.de", TOKEN, "Mia", "mia@acme.test", PH, PH, "", "yes"])
+    ask, secret = answers([str(tmp_path / "d2"), "Acme GmbH", "47651", "memory.acme.de", TOKEN, "Mia", "mia@acme.test", PH, PH, "", "", "yes"])
     rec = Rec()
     assert init_mod.run(ask, secret, lambda *_: None, run_cmd=rec) == 0
     assert ["cloudflared", "service", "install", TOKEN] in rec.calls
@@ -109,7 +110,7 @@ def test_init_installs_its_own_tunnel_service_when_one_already_runs(tmp_path, mo
     monkeypatch.setattr(shutil, "which", lambda n: "/usr/bin/" + n)
     monkeypatch.setattr(init_mod.sys, "platform", "linux")               # the shared-tunnel fallback is Linux-only
     ask, secret = answers([str(tmp_path / "d5"), "Acme GmbH", "47654", "memory.acme.de", TOKEN,
-                            "Mia", "mia@acme.test", PH, PH, "", "yes"])
+                            "Mia", "mia@acme.test", PH, PH, "", "", "yes"])
     rec = RecConflict()
     out = []
     assert init_mod.run(ask, secret, out.append, run_cmd=rec) == 0
@@ -131,7 +132,8 @@ def test_init_can_add_the_support_account_with_its_own_passphrase(tmp_path, monk
     monkeypatch.setattr(shutil, "which", lambda n: None)                 # no cloudflared/git: still works, local only
     ask, secret = answers([str(tmp_path / "d4"), "Acme GmbH", "47653", "",   # where, company, port, no public host
                            "Mia Acme", "mia@acme.test", PH, PH,              # first admin
-                           "yes"])                                          # support account: yes
+                           "yes",                                           # support account: yes
+                           ""])                                             # managed-service interest: skip
     out = []
     assert init_mod.run(ask, secret, out.append) == 0
     text = "\n".join(out)
@@ -182,9 +184,28 @@ def test_init_resumes_into_its_own_half_finished_folder(tmp_path, monkeypatch):
     assert MemoryService(Settings.from_env()).tokens.admin_count() == 0
 
     # second run, same folder: not refused as "already has files", picks the admin step back up and succeeds
-    ask2, secret2 = answers([str(d), "Acme GmbH", "47655", "", "Mia Acme", "mia@acme.test", PH, PH, ""])
+    ask2, secret2 = answers([str(d), "Acme GmbH", "47655", "", "Mia Acme", "mia@acme.test", PH, PH, "", ""])
     out2 = []
     assert init_mod.run(ask2, secret2, out2.append) == 0
     assert any("no admin yet" in l for l in out2)
     svc = MemoryService(Settings.from_env())
     assert svc.tokens.verify_login("mia@acme.test", PH) == "Mia Acme" and svc.tokens.role_of("Mia Acme") == "admin"
+
+
+def test_init_records_managed_service_interest_only_when_asked(tmp_path, monkeypatch):
+    for k in ("MEMSERV_VAULT", "MEMSERV_STATE", "MEMSERV_PORT"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(shutil, "which", lambda n: None)
+    ask, secret = answers([str(tmp_path / "d10"), "Acme GmbH", "47657", "", "Mia", "mia@acme.test", PH, PH,
+                           "", "yes"])                                      # support: skip, managed interest: yes
+    out = []
+    assert init_mod.run(ask, secret, out.append) == 0
+    env = (tmp_path / "d10" / "memserv.env").read_text()
+    assert "MEMSERV_MANAGED_INTEREST=yes" in env
+    assert init_mod.SUPPORT_EMAIL in "\n".join(out)
+
+    ask2, secret2 = answers([str(tmp_path / "d11"), "Acme GmbH", "47658", "", "Mia", "mia@acme.test", PH, PH,
+                             "", ""])                                       # both: skip
+    assert init_mod.run(ask2, secret2, lambda *_: None) == 0
+    env2 = (tmp_path / "d11" / "memserv.env").read_text()
+    assert "MEMSERV_MANAGED_INTEREST" not in env2

@@ -200,6 +200,14 @@ def run(ask: Callable[[str], str] = input, secret: Callable[[str], str] = getpas
             say(f"  {phrase}")
             say("We do not store it anywhere ourselves at this step; keep it until you need it.")
 
+    say("\nOptional: Marketitive is building a managed service where we handle updates and recovery for you "
+        "(no SSH access to your server; opt-in, paid). There is no signup yet.")
+    if ask("Interested when it's ready? Type yes to note it, or press enter to skip: ").strip().lower() == "yes":
+        with open(data / "memserv.env", "a", encoding="utf-8") as f:
+            f.write("MEMSERV_MANAGED_INTEREST=yes\n")
+        say(f"Noted (visible to you in `memserv admin` any time). We'll reach out when it's ready; "
+            f"email {SUPPORT_EMAIL} if you'd rather not wait.")
+
     exe = shutil.which("memserv") or f"{sys.executable} -m memserv.cli"
     unit = (data / ("com.memserv.server.plist" if sys.platform == "darwin" else "memserv.service"))
     unit.write_text((LAUNCHD if sys.platform == "darwin" else SYSTEMD).format(data=data, exe=exe, user=getpass.getuser()))

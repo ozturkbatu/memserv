@@ -97,3 +97,19 @@ def test_people_menu_accepts_an_email_and_reports_when_nothing_matches(svc):
     ask, secret, say, out = script(["mia@acme.test", PH, "1", "x", "q"])
     assert run(svc, ask, secret, say) == 0
     assert any("Type r or x" in str(l) for l in out)
+
+
+def test_status_shows_managed_interest_when_set(svc, monkeypatch):
+    PH = "green kettle 77 morning"
+    monkeypatch.setenv("MEMSERV_MANAGED_INTEREST", "yes")
+    ask, secret, say, out = script(["Mia Acme", "mia@acme.test", PH, PH, "mia@acme.test", PH, "4", "q"])
+    assert run(svc, ask, secret, say) == 0
+    assert any("managed service: interest noted" in str(l) for l in out)
+
+
+def test_status_omits_managed_interest_when_unset(svc, monkeypatch):
+    PH = "green kettle 77 morning"
+    monkeypatch.delenv("MEMSERV_MANAGED_INTEREST", raising=False)
+    ask, secret, say, out = script(["Mia Acme", "mia@acme.test", PH, PH, "mia@acme.test", PH, "4", "q"])
+    assert run(svc, ask, secret, say) == 0
+    assert not any("managed service" in str(l) for l in out)

@@ -403,11 +403,14 @@ class StatusPanel(Vertical):
         self.reload()
 
     def reload(self) -> None:
+        import os
         svc: MemoryService = self.app.svc  # type: ignore[attr-defined]
         st = svc.index.stats(LOCAL_ADMIN)
         people = len([t for t in svc.tokens.list() if t.get("email")])
-        self.query_one("#status-text", Static).update(
-            f"address: {svc.base_url()}\npeople: {people}\nnotes: {st.get('notes', '?')}\nedges: {st.get('edges', '?')}")
+        text = f"address: {svc.base_url()}\npeople: {people}\nnotes: {st.get('notes', '?')}\nedges: {st.get('edges', '?')}"
+        if os.environ.get("MEMSERV_MANAGED_INTEREST", "").strip().lower() == "yes":
+            text += "\nmanaged service: interest noted at setup (no signup exists yet)"
+        self.query_one("#status-text", Static).update(text)
 
 
 class RetiredNotesPanel(Vertical):

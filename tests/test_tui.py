@@ -209,3 +209,22 @@ def test_status_panel_shows_the_address_and_counts(svc):
             text = str(app.screen.query_one("#status-text").render())
             assert "people: 1" in text and svc.base_url() in text
     go(body())
+
+
+def test_status_panel_shows_managed_interest_when_set(svc, monkeypatch):
+    monkeypatch.setenv("MEMSERV_MANAGED_INTEREST", "yes")
+    svc.tokens.add_person("Mia", "mia@acme.test", PH, "admin", ("**",), ("**",), "private")
+
+    async def body():
+        app = MemservAdminApp(svc)
+        async with app.run_test(size=(100, 40)) as pilot:
+            await pilot.pause()
+            app.screen.query_one("#email").value = "mia@acme.test"
+            app.screen.query_one("#p").value = PH
+            await pilot.click("#go")
+            await pilot.pause()
+            await pilot.click("#nav-status")
+            await pilot.pause()
+            text = str(app.screen.query_one("#status-text").render())
+            assert "managed service: interest noted" in text
+    go(body())
