@@ -36,10 +36,14 @@
     // This is one company's map: leave out notes filed under other businesses (for example a shared
     // session-log folder), so a handful of cross-business notes can't collapse every real folder into one.
     const rest = notes.filter((n) => n !== ont && n.business === business);
-    // The company's own folder is the first path segment all notes share (e.g. "Nordlicht/"). Areas are the next level.
-    const first = new Set(rest.map((n) => n.path.split("/")[0]));
-    const lead = first.size === 1 ? [...first][0] : null;
-    const segs = (n) => { const s = n.path.split("/"); if (lead) s.shift(); s.pop(); return s; };
+    // The company's own folder is the first path segment most notes share (e.g. "Nordlicht/"). Areas are the next
+    // level. A stray note filed outside it (a shared session log, say) must not get to invent its own "area": segs()
+    // reports it as having no subfolder, same as a note with no subfolder at all, so it lands next to the root instead.
+    const topCounts = new Map();
+    rest.forEach((n) => { const t = n.path.split("/")[0]; topCounts.set(t, (topCounts.get(t) || 0) + 1); });
+    let lead = null, leadCount = -1;
+    topCounts.forEach((c, t) => { if (c > leadCount) { lead = t; leadCount = c; } });
+    const segs = (n) => { const s = n.path.split("/"); if (s[0] !== lead) return []; s.shift(); s.pop(); return s; };
     nodes = []; links = []; byId = new Map();
     const add = (n) => { nodes.push(n); byId.set(n.id, n); return n; };
     root = add({ id: "root", kind: "root", title: ont ? ont.title : business, note: ont, r: 20, color: "#e8cf8f", label: ont ? ont.title : business });
