@@ -1,6 +1,7 @@
 """Link graph over the index: nodes, typed edges, neighbors, backlinks, shortest path."""
 from __future__ import annotations
 
+import json
 from collections import deque
 
 from .auth import Principal
@@ -8,7 +9,7 @@ from .index import Index
 
 
 def _visible_nodes(idx: Index, who: Principal, business=None, type_=None, status=None, include_retired=True):
-    sql = "SELECT path, uid, title, business, type, status, date, visibility, retired FROM notes"
+    sql = "SELECT path, uid, title, business, type, status, date, visibility, retired, frontmatter FROM notes"
     with idx.conn() as c:
         rows = c.execute(sql).fetchall()
     nodes = {}
@@ -49,9 +50,10 @@ def graph(idx: Index, who: Principal, business=None, type=None, status=None, inc
         degree[d] = degree.get(d, 0) + 1
     out_nodes = []
     for p, n in sorted(nodes.items(), key=lambda kv: -degree.get(kv[0], 0))[:max_nodes]:
+        hub = bool(json.loads(n["frontmatter"] or "{}").get("hub"))
         out_nodes.append({"id": n["uid"], "path": p, "title": n["title"], "business": n["business"],
                           "type": n["type"], "status": n["status"], "visibility": n["visibility"],
-                          "date": n["date"], "degree": degree.get(p, 0)})
+                          "date": n["date"], "degree": degree.get(p, 0), "hub": hub})
     ids = {n["path"]: n["id"] for n in out_nodes}
     seen, out_edges = set(), []
     for s, d, k in edges:

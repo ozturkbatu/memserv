@@ -86,6 +86,15 @@ def test_graph_respects_visibility(svc):
     assert all(n["visibility"] != "private" for n in svc.graph(internal)["nodes"])
 
 
+def test_graph_exposes_hub_flag(svc, vault):
+    (vault / "Hub.md").write_text(
+        "---\nbusiness: shared\ntype: moc\nstatus: active\ndate: 2026-12-16\nhub: true\n---\n# Hub\n")
+    svc.index.sync()
+    nodes = {n["path"]: n for n in svc.graph(LOCAL_ADMIN)["nodes"]}
+    assert nodes["Hub.md"]["hub"] is True
+    assert all(nodes[p]["hub"] is False for p in nodes if p != "Hub.md")
+
+
 def test_incremental_sync(svc, vault):
     (vault / "New.md").write_text("---\nbusiness: shared\ntype: idea\nstatus: draft\ndate: 2026-12-16\n---\n# New\n\nzeppelin\n")
     r = svc.index.sync()

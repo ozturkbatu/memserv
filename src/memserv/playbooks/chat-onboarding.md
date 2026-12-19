@@ -45,6 +45,11 @@ Use your drive tools to list folders and open documents, skipping what they excl
 - Documents that look like payroll, HR files, bank statements, CVs, medical or ID documents: do not write them. Ask the owner
   as a group ("Three files look like payroll: A, B, C. Leave them out?") and follow the answer. Company invoices and company tax
   notices are fine to describe, without account numbers.
+- Some drives keep an index or navigation page that links to most of what you just wrote (an overview note, a MOC, a table of
+  contents). Left as an ordinary note, its many wikilinks crowd the company map's graph and make everything look connected to
+  one point. If you notice one, ask the owner once, naming it: "`<title>` links to most of what I wrote — mark it as a
+  navigation hub so the map doesn't draw all those lines by default? You can still click it there to see them." Only on yes,
+  add `hub: true` to its frontmatter (read it for its sha, then `write_note` with mode `replace`); never set this unasked.
 
 ## Step 3: show it works
 Search for something from their business with `search` and show the result, so they see it is real.

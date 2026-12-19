@@ -49,33 +49,33 @@
         add({ id: n.id, parent: "root", kind: "note", title: n.title, path: n.path, note: n,
               r: 5 + Math.min(4, (n.degree || 0) * 0.7), color: root.color, area: "",
               label: short(n.title.replace(/\.(md|pdf|docx|xlsx|pptx|csv|html)$/i, ""), 30) });
-        links.push({ s: "root", t: n.id, kind: "area", len: 110 });
+        links.push({ s: "root", t: n.id, kind: "area", len: 130 });
         return;
       }
       const a = s[0];
       if (!areas.has(a)) {
         areas.set(a, add({ id: "a:" + a, parent: "root", kind: "area", title: nice(a), r: 13, label: nice(a) }));
         areas.get(a).color = colorOf(a);
-        links.push({ s: "root", t: "a:" + a, kind: "area", len: 170 });
+        links.push({ s: "root", t: "a:" + a, kind: "area", len: 220 });
       }
       let parent = areas.get(a);
       if (s.length > 1) {  // a sub-folder (for example one folder per customer project) becomes its own small hub
         const key = a + "/" + s[1];
         if (!subs.has(key)) {
           subs.set(key, add({ id: "s:" + key, parent: parent.id, kind: "sub", title: s[1], r: 9, color: parent.color, label: s[1] }));
-          links.push({ s: parent.id, t: "s:" + key, kind: "area", len: 95 });
+          links.push({ s: parent.id, t: "s:" + key, kind: "area", len: 125 });
         }
         parent = subs.get(key);
       }
       add({ id: n.id, parent: parent.id, kind: "note", title: n.title, path: n.path, note: n, r: 5 + Math.min(4, (n.degree || 0) * 0.7), color: parent.color, area: nice(a), label: short(n.title.replace(/\.(md|pdf|docx|xlsx|pptx|csv|html)$/i, ""), 30) });
-      links.push({ s: parent.id, t: n.id, kind: "area", len: 74 });
+      links.push({ s: parent.id, t: n.id, kind: "area", len: 90 });
     });
     graph.edges.forEach((e) => { if (byId.has(e.source) && byId.has(e.target) && e.source !== ont?.id && e.target !== ont?.id) links.push({ s: e.source, t: e.target, kind: "link", len: 170 }); });
     // the ontology links to many notes; draw those as part of the structure, not as extra strands
     const areaList = nodes.filter((n) => n.kind === "area");
     nodes.forEach((n) => {  // deterministic start: each area on its own bearing, its notes scattered close by
       const j = () => (rnd() - 0.5) * 60;
-      if (n.kind === "area") { const a = (areaList.indexOf(n) / areaList.length) * 6.283 - 1.2; n.x = Math.cos(a) * 190; n.y = Math.sin(a) * 190; }
+      if (n.kind === "area") { const a = (areaList.indexOf(n) / areaList.length) * 6.283 - 1.2; n.x = Math.cos(a) * 220; n.y = Math.sin(a) * 220; }
       else if (n.kind === "root") { n.x = n.y = 0; }
     });
     nodes.filter((n) => n.kind === "sub").forEach((n) => { const p = byId.get(n.parent); n.x = p.x * 1.4 + (rnd() - 0.5) * 40; n.y = p.y * 1.4 + (rnd() - 0.5) * 40; });
@@ -98,14 +98,14 @@
         const a = nodes[i];
         for (let j = i + 1; j < nodes.length; j++) {
           const b = nodes[j]; let dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy + 0.01;
-          if (d2 > 160000) continue;
-          const f = (3600 / d2) * alpha, d = Math.sqrt(d2); dx /= d; dy /= d;
+          if (d2 > 250000) continue;
+          const f = (6500 / d2) * alpha, d = Math.sqrt(d2); dx /= d; dy /= d;
           a.vx -= dx * f; a.vy -= dy * f; b.vx += dx * f; b.vy += dy * f;
         }
       }
       L.forEach((l) => {
         const dx = l.b.x - l.a.x, dy = l.b.y - l.a.y, d = Math.hypot(dx, dy) || 1;
-        let k = (l.kind === "link" ? 0.012 : 0.07) * alpha * (d - l.len) / d;
+        let k = (l.kind === "link" ? 0.012 : 0.09) * alpha * (d - l.len) / d;
         if (l.kind === "link") k /= Math.sqrt(Math.max(linkDeg.get(l.a) || 1, linkDeg.get(l.b) || 1));
         l.a.vx += dx * k; l.a.vy += dy * k; l.b.vx -= dx * k; l.b.vy -= dy * k;
       });
@@ -135,12 +135,17 @@
   }
   function transform() { $("world").setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`); }
 
+  // a note the owner has marked as a hub (it legitimately refers to almost everything, e.g. a navigation
+  // page) would otherwise paint a line to most of the map; keep those lines out of the way until clicked
+  function isHubEdge(l) { if (l.kind !== "link") return false; const a = byId.get(l.s), b = byId.get(l.t); return !!((a.note && a.note.hub) || (b.note && b.note.hub)); }
+  function baseOpacity(l) { return isHubEdge(l) ? 0.05 : 0.55; }
+
   function draw() {
     const svg = $("map"); svg.innerHTML = "";
     const world = el("g", { id: "world" }, svg);
     gLinks = el("g", {}, world); gNodes = el("g", {}, world); const gText = el("g", {}, world);
     nodeEls = new Map(); labelEls = new Map(); linkEls = [];
-    links.forEach((l) => linkEls.push([l, el("line", l.kind === "link" ? { stroke: "#8fb4e8", "stroke-opacity": 0.55, "stroke-width": 1.4, "stroke-dasharray": "5 4" } : { stroke: "#5b6b80", "stroke-opacity": 0.55, "stroke-width": 1 }, gLinks)]));
+    links.forEach((l) => linkEls.push([l, el("line", l.kind === "link" ? { stroke: "#8fb4e8", "stroke-opacity": baseOpacity(l), "stroke-width": 1.4, "stroke-dasharray": "5 4" } : { stroke: "#5b6b80", "stroke-opacity": 0.55, "stroke-width": 1 }, gLinks)]));
     nodes.forEach((n) => {
       const c = el("circle", { r: n.r, fill: n.color, stroke: n.kind === "root" ? "#fff4d6" : "#0b0f14", "stroke-width": n.kind === "root" ? 3 : 1.5 }, gNodes);
       c.addEventListener("click", (e) => { e.stopPropagation(); select(n); });
@@ -153,7 +158,8 @@
   }
 
   function tip(n, e) {
-    const t = $("tip"); t.textContent = n.kind === "note" ? (n.area ? `${n.title}  ·  ${n.area}` : n.title) : n.title; t.classList.remove("hidden");
+    const t = $("tip"); const hub = n.note && n.note.hub ? "  ·  hub, click to show its links" : "";
+    t.textContent = (n.kind === "note" ? (n.area ? `${n.title}  ·  ${n.area}` : n.title) : n.title) + hub; t.classList.remove("hidden");
     t.style.left = e.clientX + 12 + "px"; t.style.top = e.clientY + 12 + "px";
   }
 
@@ -177,7 +183,7 @@
   function clearSel() {
     selected = null; $("panel").classList.add("hidden");
     nodes.forEach((m) => { nodeEls.get(m.id).classList.remove("dim"); labelEls.get(m.id).classList.remove("dim"); });
-    linkEls.forEach(([l, e]) => e.setAttribute("stroke-opacity", l.kind === "link" ? 0.55 : 0.55));
+    linkEls.forEach(([l, e]) => e.setAttribute("stroke-opacity", baseOpacity(l)));
   }
 
   async function panel(n) {
