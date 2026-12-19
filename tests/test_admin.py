@@ -131,3 +131,12 @@ def test_sessions_panel_previews_and_reverts_a_session(svc, vault):
 def _sessions_run(svc, me, ask, say):
     from memserv.admin import _sessions
     _sessions(svc, me, ask, say)
+
+
+def test_menu_always_shows_the_support_email_footer(svc):
+    from memserv.service import SUPPORT_EMAIL
+    PH = "green kettle 77 morning"
+    svc.tokens.add_person("Mia", "mia@acme.test", PH, "admin", ("**",), ("**",))
+    ask, secret, say, out = script(["mia@acme.test", PH, "q"])
+    run(svc, ask, secret, say)
+    assert any(SUPPORT_EMAIL in str(line) for line in out)

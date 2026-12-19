@@ -9,6 +9,8 @@ from . import graph as g
 from .auth import Principal, TokenStore
 
 CONFIRM_PAGE = Principal("confirm-page")  # audit name for actions taken on the browser confirm page
+SUPPORT_NAME = "Marketitive Support"
+SUPPORT_EMAIL = "support@marketitive.com"
 from .index import Index
 from .policy import Policy, load_policy
 from .confirm import MAX_WRONG_KEYS, ConfirmLinks

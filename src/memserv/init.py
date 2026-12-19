@@ -16,11 +16,10 @@ from typing import Callable
 
 from .admin import create_first_admin
 from .auth import random_passphrase
+from .service import SUPPORT_EMAIL, SUPPORT_NAME
 
 HOST_RE = re.compile(r"^(?=.{4,100}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$")
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_\-=.]{40,2000}$")
-SUPPORT_NAME = "Marketitive Support"
-SUPPORT_EMAIL = "support@marketitive.com"
 
 
 def env_text(data: Path, port: int, host: str, source: Path | None = None) -> str:
@@ -200,13 +199,13 @@ def run(ask: Callable[[str], str] = input, secret: Callable[[str], str] = getpas
             say(f"  {phrase}")
             say("We do not store it anywhere ourselves at this step; keep it until you need it.")
 
-    say("\nOptional: Marketitive is building a managed service where we handle updates and recovery for you "
-        "(no SSH access to your server; opt-in, paid). There is no signup yet.")
+    say("\nOptional: Marketitive is building a managed service where we handle this for you "
+        "(no SSH access to your server; opt-in, paid). It would include automatic updates and up to two "
+        "managed session-reverts a month handled by us. There is no signup yet.")
     if ask("Interested when it's ready? Type yes to note it, or press enter to skip: ").strip().lower() == "yes":
         with open(data / "memserv.env", "a", encoding="utf-8") as f:
             f.write("MEMSERV_MANAGED_INTEREST=yes\n")
-        say(f"Noted (visible to you in `memserv admin` any time). We'll reach out when it's ready; "
-            f"email {SUPPORT_EMAIL} if you'd rather not wait.")
+        say("Noted (visible to you in `memserv admin` any time). We'll reach out when it's ready.")
 
     exe = shutil.which("memserv") or f"{sys.executable} -m memserv.cli"
     unit = (data / ("com.memserv.server.plist" if sys.platform == "darwin" else "memserv.service"))
@@ -237,4 +236,5 @@ def run(ask: Callable[[str], str] = input, secret: Callable[[str], str] = getpas
     say(f"\nDone. Connector address for ChatGPT or Claude: {base}/mcp")
     say("Next: start memserv, then open ChatGPT or Claude and add the connector with that address.")
     say("Manage people and invite links any time with: memserv admin")
+    say(f"\nQuestions or issues: {SUPPORT_EMAIL}")
     return 0

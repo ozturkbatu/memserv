@@ -15,7 +15,7 @@ from textual.screen import ModalScreen, Screen
 from textual.widgets import Button, ContentSwitcher, DataTable, Footer, Input, Label, ListItem, ListView, Static
 
 from .auth import LOCAL_ADMIN
-from .service import CONFIRM_PAGE, MemoryService
+from .service import CONFIRM_PAGE, SUPPORT_EMAIL, MemoryService
 from .write import WriteError
 
 BRAND = "memserv"
@@ -38,6 +38,7 @@ Screen { align: center middle; }
 .panel-actions { height: auto; margin-top: 1; }
 .panel-actions Button { margin-right: 1; }
 .msg { height: auto; margin-top: 1; color: $text-muted; }
+#support-footer { height: 1; dock: bottom; color: $text-muted; padding: 0 2; }
 
 ModalScreen { align: center middle; }
 #modal-box { width: 56; border: round $warning; padding: 1 2; background: $surface; }
@@ -607,6 +608,7 @@ class DashboardScreen(Screen):
             with ContentSwitcher(initial=NAV[0][0], id="content"):
                 for key, _, cls in NAV:
                     yield cls(id=key)
+        yield Static(f"Questions or issues: {SUPPORT_EMAIL}", id="support-footer")
         yield Footer()
 
     def action_show(self, key: str) -> None:

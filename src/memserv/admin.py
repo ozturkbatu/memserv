@@ -6,7 +6,7 @@ import time
 from typing import Callable
 
 from .auth import LOCAL_ADMIN
-from .service import CONFIRM_PAGE, MemoryService
+from .service import CONFIRM_PAGE, SUPPORT_EMAIL, MemoryService
 from .write import WriteError
 
 
@@ -61,6 +61,7 @@ def run(svc: MemoryService, ask: Callable[[str], str] = input, secret: Callable[
     while True:
         say("\n  1  People        2  Invite links        3  Connected assistants        4  Status        "
             "5  Reset a passphrase        6  Retired notes        7  Check for updates        8  Sessions        q  Quit")
+        say(f"  Questions or issues: {SUPPORT_EMAIL}")
         choice = ask("> ").strip().lower()
         if choice in ("q", "quit", ""):
             return 0

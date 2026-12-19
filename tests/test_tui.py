@@ -269,3 +269,19 @@ def test_sessions_panel_previews_and_reverts_with_a_note_skipped(svc, vault):
     go(body())
     kept = {p for p in ("Inbox/A.md", "Inbox/B.md") if (vault / p).exists()}
     assert len(kept) == 1
+
+
+def test_dashboard_always_shows_the_support_email_footer(svc):
+    svc.tokens.add_person("Mia", "mia@acme.test", PH, "admin", ("**",), ("**",), "private")
+
+    async def body():
+        from memserv.service import SUPPORT_EMAIL
+        app = MemservAdminApp(svc)
+        async with app.run_test(size=(100, 40)) as pilot:
+            await pilot.pause()
+            app.screen.query_one("#email").value = "mia@acme.test"
+            app.screen.query_one("#p").value = PH
+            await pilot.click("#go")
+            await pilot.pause()
+            assert SUPPORT_EMAIL in str(app.screen.query_one("#support-footer").render())
+    go(body())
