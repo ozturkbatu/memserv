@@ -244,7 +244,7 @@
   async function open() {
     $("err").textContent = "";
     try {
-      const graph = await getJSON("/v1/graph");
+      const graph = await getJSON("/v1/graph?include_retired=false");
       const ctx = build(graph);
       $("login").classList.add("hidden"); ["bar", "map"].forEach((i) => $(i).classList.remove("hidden"));
       const biz = (ctx.ont && ctx.ont.business) || (graph.nodes[0] && graph.nodes[0].business) || "company";

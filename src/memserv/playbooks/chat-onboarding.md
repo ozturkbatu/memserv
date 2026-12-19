@@ -74,7 +74,19 @@ not type your passphrase into this chat." After confirming, the page takes them 
 done, call `bootstrap` and check that `ontologies` contains it, then tell them.
 If they forgot the passphrase, they ask another admin or whoever runs the server; you cannot reset it.
 
-## Step 6: hand over
+## Step 6: keeping it fresh ("update the company memory")
+- What you see in `bootstrap`, `search` and the drive right now is the truth, however it compares to what you remember
+  writing in an earlier session. The owner, another admin, or the server itself may have changed things between sessions
+  for reasons you were not part of. If the count of notes or areas looks smaller, or something you recall writing is
+  missing, do not try to restore, recreate, or "fix" it. Tell the owner plainly what you see and ask before writing
+  anything back; only write what they confirm they still want.
+- If a document you previously described is now gone from the drive, do not delete its note. Read it for its sha, then
+  `write_note` with mode `replace` setting its `status` to `retired` (the server and the map both already treat that as
+  "no longer current" and leave it out of the map's default view), and leave every other note untouched.
+- Otherwise, repeat Steps 2 to 3 only for documents that are new or changed since the last time you looked (check
+  modified dates); do not rewrite notes that have not changed.
+
+## Step 7: hand over
 Tell them briefly: from now on any assistant that connects reads this structure at the start; colleagues join through an invite
-link an admin creates (`memserv admin` on the server); to keep the memory fresh, say "update the company memory" and you
-repeat Steps 2 to 3 for changed documents. Show two phrases for daily use: "search the memory for ..." and "save this as ...".
+link an admin creates (`memserv admin` on the server); to keep the memory fresh, say "update the company memory". Show two
+phrases for daily use: "search the memory for ..." and "save this as ...".
