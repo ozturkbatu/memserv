@@ -54,6 +54,20 @@ User={user}
 WantedBy=multi-user.target
 """
 
+TUNNEL_SYSTEMD = """[Unit]
+Description=memserv tunnel for {host}
+After=network-online.target
+
+[Service]
+EnvironmentFile={envfile}
+ExecStart=cloudflared tunnel run --no-autoupdate
+Restart=on-failure
+User={user}
+
+[Install]
+WantedBy=multi-user.target
+"""
+
 LAUNCHD = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -62,6 +76,37 @@ LAUNCHD = """<?xml version="1.0" encoding="UTF-8"?>
   <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
 </dict></plist>
 """
+
+
+def install_tunnel(token: str, host: str, slug: str, data: Path, say, run_cmd) -> None:
+    """Make `host` reachable. Tries cloudflared's single shared service first; if this machine already
+    runs one for something else, installs a second, separately named service instead, so the other
+    tunnel is never touched."""
+    r = run_cmd(["cloudflared", "service", "install", token], check=False, capture_output=True, text=True)
+    if getattr(r, "returncode", 1) == 0:
+        say("Tunnel service installed.")
+        return
+    say(getattr(r, "stderr", "") or "cloudflared reported a problem.")
+    if sys.platform == "darwin" or "already installed" not in (getattr(r, "stderr", "") or ""):
+        say("`cloudflared service install <token>` can be run by hand once the problem above is fixed.")
+        return
+    say(f"\nA cloudflared service already runs on this machine for something else, so {host} gets its own,")
+    say("separately named one instead; the other tunnel is left exactly as it was.")
+    envfile = data / "cloudflared.env"
+    envfile.write_text(f"TUNNEL_TOKEN={token}\n")
+    os.chmod(envfile, 0o600)
+    unit_name = f"cloudflared-{slug}.service"
+    unit = data / unit_name
+    unit.write_text(TUNNEL_SYSTEMD.format(host=host, envfile=envfile, user=getpass.getuser()))
+    installed = run_cmd(["cp", str(unit), f"/etc/systemd/system/{unit_name}"], check=False)
+    if getattr(installed, "returncode", 1) == 0:
+        run_cmd(["systemctl", "daemon-reload"], check=False)
+        r2 = run_cmd(["systemctl", "enable", "--now", unit_name], check=False)
+        say("Tunnel service installed." if getattr(r2, "returncode", 1) == 0 else
+            f"Could not enable it automatically; run: sudo systemctl enable --now {unit_name}")
+    else:
+        say(f"Could not install it automatically; run: sudo cp {unit} /etc/systemd/system/ && "
+            f"sudo systemctl enable --now {unit_name}")
 
 
 def run(ask: Callable[[str], str] = input, secret: Callable[[str], str] = getpass.getpass, say=print,
@@ -153,8 +198,7 @@ def run(ask: Callable[[str], str] = input, secret: Callable[[str], str] = getpas
             say("\ncloudflared is not installed. Install it first (https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/),")
             say("then run: cloudflared service install <your tunnel token>")
         elif ask(f"\nInstall the tunnel service now? This makes https://{host} reachable from the internet. Type yes: ").strip().lower() == "yes":
-            r = run_cmd(["cloudflared", "service", "install", tunnel_token], check=False)
-            say("Tunnel service installed." if getattr(r, "returncode", 1) == 0 else "cloudflared reported a problem; the command above can be run by hand.")
+            install_tunnel(tunnel_token, host, slug, data, say, run_cmd)
         else:
             say("Tunnel not installed. Nothing is public yet.")
     elif host:

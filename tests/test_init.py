@@ -61,6 +61,37 @@ def test_init_runs_cloudflared_only_after_yes_and_rejects_bad_input(tmp_path, mo
     assert not (tmp_path / "d3").exists()                                                    # nothing created on bad input
 
 
+class RecConflict(Rec):
+    """Like Rec, but the shared cloudflared service is already installed for something else."""
+    def __call__(self, cmd, **kw):
+        self.calls.append(cmd)
+        if cmd[:3] == ["cloudflared", "service", "install"]:
+            return type("R", (), {"returncode": 1, "stderr": "cloudflared service is already installed at ..."})()
+        return type("R", (), {"returncode": 0, "stderr": ""})()
+
+
+def test_init_installs_its_own_tunnel_service_when_one_already_runs(tmp_path, monkeypatch):
+    for k in ("MEMSERV_VAULT", "MEMSERV_STATE", "MEMSERV_PORT"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(shutil, "which", lambda n: "/usr/bin/" + n)
+    monkeypatch.setattr(init_mod.sys, "platform", "linux")               # the shared-tunnel fallback is Linux-only
+    ask, secret = answers([str(tmp_path / "d5"), "Acme GmbH", "47654", "memory.acme.de", TOKEN,
+                            "Mia", "mia@acme.test", PH, PH, "", "yes"])
+    rec = RecConflict()
+    out = []
+    assert init_mod.run(ask, secret, out.append, run_cmd=rec) == 0
+    assert TOKEN not in "\n".join(out)                                                  # token never printed
+    unit_name = "cloudflared-acme-gmbh.service"
+    assert ["cp", str(tmp_path / "d5" / unit_name), f"/etc/systemd/system/{unit_name}"] in rec.calls
+    assert ["systemctl", "daemon-reload"] in rec.calls
+    assert ["systemctl", "enable", "--now", unit_name] in rec.calls
+    env = (tmp_path / "d5" / "cloudflared.env").read_text()
+    assert env == f"TUNNEL_TOKEN={TOKEN}\n"
+    assert stat.S_IMODE((tmp_path / "d5" / "cloudflared.env").stat().st_mode) == 0o600
+    unit = (tmp_path / "d5" / unit_name).read_text()
+    assert "ExecStart=cloudflared tunnel run" in unit and str(tmp_path / "d5" / "cloudflared.env") in unit
+
+
 def test_init_can_add_the_support_account_with_its_own_passphrase(tmp_path, monkeypatch):
     for k in ("MEMSERV_VAULT", "MEMSERV_STATE", "MEMSERV_PORT"):
         monkeypatch.delenv(k, raising=False)
