@@ -7,6 +7,7 @@ from typing import Callable
 
 from .auth import LOCAL_ADMIN
 from .service import CONFIRM_PAGE, MemoryService
+from .write import WriteError
 
 
 def _date(ts: float) -> str:
@@ -59,7 +60,7 @@ def run(svc: MemoryService, ask: Callable[[str], str] = input, secret: Callable[
         return 0 if _reset_passphrase(svc, who, reset_passphrase_for, ask, secret, say) else 1
     while True:
         say("\n  1  People        2  Invite links        3  Connected assistants        4  Status        "
-            "5  Reset a passphrase        6  Retired notes        7  Check for updates        q  Quit")
+            "5  Reset a passphrase        6  Retired notes        7  Check for updates        8  Sessions        q  Quit")
         choice = ask("> ").strip().lower()
         if choice in ("q", "quit", ""):
             return 0
@@ -78,6 +79,8 @@ def run(svc: MemoryService, ask: Callable[[str], str] = input, secret: Callable[
             _retired_notes(svc, who, ask, say)
         elif choice == "7":
             _updates(svc, ask, say)
+        elif choice == "8":
+            _sessions(svc, who, ask, say)
 
 
 def _people(svc, me, ask, say):
@@ -197,6 +200,46 @@ def _updates(svc, ask, say):
         say("Updated. " + out.get("restart_hint", ""))
     else:
         say(f"Update failed: {out.get('reason', 'unknown reason')}")
+
+
+def _sessions(svc, me, ask, say):
+    """Undo the notes a past session wrote, a whole session or just specific notes within it."""
+    rows = sorted(svc.list_notes(LOCAL_ADMIN, prefix="00 OS/04 Sessions/", type="log"),
+                  key=lambda n: n["path"], reverse=True)
+    if not rows:
+        say("No sessions.")
+        return
+    for i, r in enumerate(rows[:30], 1):
+        say(f"  {i}. {r['title']}  ({r['business']})")
+    say("  enter a number to review it, or press enter to go back")
+    cmd = ask("> ").strip()
+    if not cmd.isdigit() or not (1 <= int(cmd) <= len(rows[:30])):
+        return
+    session = rows[int(cmd) - 1]
+    try:
+        info = svc.session_commits(LOCAL_ADMIN, session["path"])
+    except WriteError as e:
+        say(str(e))
+        return
+    if not info["content"]:
+        say("This session's commit history has nothing identifiable to revert (too old, or not found).")
+        return
+    for i, c in enumerate(info["content"], 1):
+        say(f"  {i}. {c['path']}")
+    say(f"  This would undo {len(info['content'])} note(s) above and retire the session log.")
+    say("  Type numbers to leave OUT of the revert (space separated), or press enter to revert all of them: ")
+    exclude = ask("> ").split()
+    if any(not x.isdigit() or not (1 <= int(x) <= len(info["content"])) for x in exclude):
+        say("Numbers only, matching what's shown above. Nothing changed.")
+        return
+    skip = {info["content"][int(x) - 1]["path"] for x in exclude}
+    if ask(f"Revert {len(info['content']) - len(skip)} note(s)? Type yes: ").strip().lower() != "yes":
+        return
+    res = svc.revert_session(LOCAL_ADMIN, session["path"], me, skip_paths=skip)
+    if res.get("reverted"):
+        say(f"Reverted: {', '.join(res['reverted'])}. Session log retired: {res['retired_log']}.")
+    else:
+        say(f"Nothing was changed: {res.get('reason', 'unknown reason')}")
 
 
 def _reset_passphrase(svc: MemoryService, me: str, identifier: str, ask, secret, say) -> bool:

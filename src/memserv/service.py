@@ -196,6 +196,12 @@ class MemoryService:
     def remove_note(self, who: Principal, path: str, by: str) -> dict:
         return self.writer.remove_note(who, path, by)
 
+    def session_commits(self, who: Principal, path: str) -> dict:
+        return self.writer.session_commits(path)
+
+    def revert_session(self, who: Principal, path: str, by: str, skip_paths=None) -> dict:
+        return self.writer.revert_session(who, path, by, skip_paths)
+
     # ---- ontology confirmation by a person, in a browser ------------------------------
     def request_confirmation(self, who: Principal, path: str) -> dict:
         """An agent asks for a link a person can open to confirm a proposed ontology."""

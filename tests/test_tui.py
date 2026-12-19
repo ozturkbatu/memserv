@@ -228,3 +228,44 @@ def test_status_panel_shows_managed_interest_when_set(svc, monkeypatch):
             text = str(app.screen.query_one("#status-text").render())
             assert "managed service: interest noted" in text
     go(body())
+
+
+def test_sessions_panel_previews_and_reverts_with_a_note_skipped(svc, vault):
+    from textual.coordinate import Coordinate
+    from memserv.auth import Principal
+    svc.tokens.add_person("Mia", "mia@acme.test", PH, "admin", ("**",), ("**",), "private")
+    writer = Principal("codex", read=("**",), write=("Inbox/**", "00 OS/04 Sessions/**"))
+    svc.write_note(writer, "Inbox/A.md",
+                   "---\nbusiness: shared\ntype: idea\nstatus: draft\ndate: 2026-12-16\n---\n# A\n\nbody\n")
+    svc.write_note(writer, "Inbox/B.md",
+                   "---\nbusiness: shared\ntype: idea\nstatus: draft\ndate: 2026-12-16\n---\n# B\n\nbody\n")
+    svc.log_session(writer, "codex", "did stuff", "created A and B", "shared")
+
+    async def body():
+        app = MemservAdminApp(svc)
+        async with app.run_test(size=(100, 40)) as pilot:
+            await pilot.pause()
+            app.screen.query_one("#email").value = "mia@acme.test"
+            app.screen.query_one("#p").value = PH
+            await pilot.click("#go")
+            await pilot.pause()
+            await pilot.click("#nav-sessions")
+            await pilot.pause()
+            st = app.screen.query_one("#sessions-table")
+            st.cursor_coordinate = Coordinate(row=0, column=0)
+            await pilot.click("#review-session")
+            await pilot.pause()
+            nt = app.screen.query_one("#session-notes-table")
+            assert nt.row_count == 2
+            nt.cursor_coordinate = Coordinate(row=0, column=0)
+            await pilot.click("#toggle-skip")  # skip the first note
+            await pilot.pause()
+            await pilot.click("#revert-session")
+            await pilot.pause()
+            await pilot.click("#yes")
+            await pilot.pause()
+            msg = str(app.screen.query_one("#sessions-msg").render())
+            assert "Reverted 1" in msg
+    go(body())
+    kept = {p for p in ("Inbox/A.md", "Inbox/B.md") if (vault / p).exists()}
+    assert len(kept) == 1

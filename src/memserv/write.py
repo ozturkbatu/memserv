@@ -304,6 +304,98 @@ class Writer:
                              "ORDER BY path").fetchall()
         return [dict(r) for r in rows if who.can_read(r["path"])]
 
+    # ---- session revert: undo the notes one session wrote, without raw commit browsing ----
+    SESSION_GAP_SECONDS = 20 * 60   # a same-author commit older than this, relative to its neighbor, starts a new session
+
+    def _git_log(self) -> list[tuple[str, str, int]]:
+        """Every commit, newest first: (sha, author, epoch seconds)."""
+        if not (self.vault / ".git").exists():
+            return []
+        r = subprocess.run(["git", "-C", str(self.vault), "log", "--format=%H\x1f%an\x1f%at"],
+                           capture_output=True, text=True, timeout=60)
+        out = []
+        for line in r.stdout.splitlines():
+            sha, author, ts = line.split("\x1f")
+            out.append((sha, author, int(ts)))
+        return out
+
+    def _commit_paths(self, sha: str) -> list[str]:
+        r = subprocess.run(["git", "-C", str(self.vault), "diff-tree", "--no-commit-id", "--name-only", "-r", sha],
+                           capture_output=True, text=True, timeout=30)
+        return [p for p in r.stdout.splitlines() if p]
+
+    def session_commits(self, session_path: str) -> dict:
+        """The session-log note's own creating commit, and the content commits (notes actually written)
+        that preceded it by the same author within SESSION_GAP_SECONDS of each other. Oldest-content-first."""
+        rel = normalize_path(session_path)
+        log = self._git_log()
+        log_idx = next((i for i, (sha, _a, _t) in enumerate(log) if rel in self._commit_paths(sha)), None)
+        if log_idx is None:
+            raise WriteError("no commit found for this session note", 404)
+        log_sha, author, log_ts = log[log_idx]
+        content = []
+        prev_ts = log_ts
+        for sha, a, ts in log[log_idx + 1:]:
+            if a != author or prev_ts - ts > self.SESSION_GAP_SECONDS:
+                break
+            for p in self._commit_paths(sha):
+                content.append({"sha": sha, "path": p, "author": a, "ts": ts})
+            prev_ts = ts
+        content.reverse()  # oldest first
+        return {"log_commit": {"sha": log_sha, "path": rel, "author": author, "ts": log_ts}, "content": content}
+
+    def revert_session(self, who: Principal, session_path: str, by: str, skip_paths: set[str] | None = None) -> dict:
+        """Undo the content commits a session wrote (git revert, newest-first; nothing partial on conflict),
+        and retire the session-log note itself (kept, not deleted, so the record of what happened survives)."""
+        if not who.admin:
+            raise WriteError("reverting a session requires an admin token", 403)
+        info = self.session_commits(session_path)
+        skip_paths = skip_paths or set()
+        targets = [c for c in info["content"] if c["path"] not in skip_paths]
+        if not targets:
+            return {"reverted": [], "skipped": sorted(skip_paths), "retired_log": False, "reason": "nothing to revert"}
+        run0 = lambda *a: subprocess.run(["git", "-C", str(self.vault), *a], capture_output=True, text=True, timeout=30)
+        # git itself only conflicts on overlapping *context*; a plain create-then-delete patch applies cleanly
+        # even if the file was heavily edited since, silently throwing that later edit away. Catch it ourselves:
+        # refuse (abort the whole batch, nothing partial) if anything touched a target path after its own commit.
+        for c in targets:
+            latest = run0("log", "--format=%H", "-n1", "--", c["path"]).stdout.strip()
+            if latest and latest != c["sha"]:
+                return {"reverted": [], "retired_log": False,
+                        "reason": f"{c['path']} was changed again after this session; revert it by hand"}
+        env = {**os.environ, "GIT_AUTHOR_NAME": by, "GIT_AUTHOR_EMAIL": "memserv@localhost",
+               "GIT_COMMITTER_NAME": "memserv", "GIT_COMMITTER_EMAIL": "memserv@localhost"}
+        run = lambda *a: subprocess.run(["git", "-C", str(self.vault), *a], capture_output=True, text=True,
+                                        timeout=120, env=env)
+        start = run("rev-parse", "HEAD").stdout.strip()
+        with _write_lock, open(self._lockfile(), "w") as lf:
+            fcntl.flock(lf, fcntl.LOCK_EX)
+            for c in reversed(targets):   # newest first: unwind in reverse order of how they were written
+                r = run("revert", "--no-commit", c["sha"])
+                if r.returncode != 0:
+                    run("revert", "--abort")
+                    run("reset", "--hard", start)
+                    return {"reverted": [], "retired_log": False,
+                            "reason": f"{c['path']} could not be cleanly reverted (something later changed it too); "
+                                     "nothing was changed"}
+            msg = f"memserv: revert session {Path(session_path).name} ({by})"
+            r = run("commit", "-q", "-m", msg)
+            if r.returncode != 0:
+                run("reset", "--hard", start)
+                return {"reverted": [], "retired_log": False, "reason": (r.stderr or "commit failed")[:200]}
+        self.idx.sync(force=True)
+        self.audit(who, "revert_session", session_path, "ok",
+                  f"by {by}: reverted {len(targets)} note(s), skipped {len(skip_paths)}")
+        retired_log = False
+        try:
+            text = (self.vault / normalize_path(session_path)).read_text(encoding="utf-8")
+            sha = sha_of(text)
+            self.write_note(who, session_path, stamp(text, "status", "retired"), mode="replace", expected_sha=sha)
+            retired_log = True
+        except WriteError:
+            retired_log = False
+        return {"reverted": [c["path"] for c in targets], "skipped": sorted(skip_paths), "retired_log": retired_log}
+
     # ---- bulk ingest: derived notes uploaded by an agent that converted the owner's files locally ----
     MAX_BATCH_ITEMS = 200
     MAX_BATCH_BYTES = 8_000_000

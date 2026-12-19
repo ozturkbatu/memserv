@@ -4,6 +4,7 @@ import subprocess
 import pytest
 
 from memserv.auth import LOCAL_ADMIN, Principal
+from memserv.notes import split_frontmatter
 from memserv.write import WriteError, find_secrets, normalize_path
 
 FM = "---\nbusiness: shared\ntype: idea\nstatus: draft\ndate: 2026-12-16\n---\n# {t}\n\n{b}\n"
@@ -181,3 +182,73 @@ def test_retired_notes_lists_only_retired(svc):
     svc.write_note(WRITER, "Inbox/Ret.md", RETIRED.format(t="Ret"))
     paths = {r["path"] for r in svc.retired_notes(LOCAL_ADMIN)}
     assert "Inbox/Ret.md" in paths and "Inbox/Keep.md" not in paths
+
+
+def test_session_commits_groups_same_author_writes_before_the_log_note(svc):
+    svc.write_note(WRITER, "Inbox/A.md", note("A"))
+    svc.write_note(WRITER, "Inbox/B.md", note("B"))
+    r = svc.log_session(WRITER, "codex", "did stuff", "created A and B", "shared")
+    info = svc.session_commits(LOCAL_ADMIN, r["path"])
+    assert info["log_commit"]["path"] == r["path"] and info["log_commit"]["author"] == "codex"
+    assert {c["path"] for c in info["content"]} == {"Inbox/A.md", "Inbox/B.md"}
+    assert [c["path"] for c in info["content"]] == ["Inbox/A.md", "Inbox/B.md"]  # oldest first
+
+
+def test_session_commits_stops_at_a_different_author(svc):
+    other = Principal("hermes", write=("Inbox/**",))
+    svc.write_note(other, "Inbox/Other.md", note("Other"))
+    svc.write_note(WRITER, "Inbox/Mine.md", note("Mine"))
+    r = svc.log_session(WRITER, "codex", "did stuff", "created Mine", "shared")
+    info = svc.session_commits(LOCAL_ADMIN, r["path"])
+    assert {c["path"] for c in info["content"]} == {"Inbox/Mine.md"}
+
+
+def test_session_commits_stops_at_a_time_gap(svc, monkeypatch):
+    import time
+    from memserv.write import Writer
+    svc.write_note(WRITER, "Inbox/Old.md", note("Old"))
+    monkeypatch.setattr(Writer, "SESSION_GAP_SECONDS", 0)
+    time.sleep(1.2)                                           # any real gap now exceeds the (shrunk) threshold
+    svc.write_note(WRITER, "Inbox/New.md", note("New"))
+    r = svc.log_session(WRITER, "codex", "did stuff", "created New", "shared")
+    info = svc.session_commits(LOCAL_ADMIN, r["path"])
+    assert {c["path"] for c in info["content"]} == {"Inbox/New.md"}
+
+
+def test_revert_session_removes_notes_and_retires_the_log_note(svc, vault):
+    svc.write_note(WRITER, "Inbox/A.md", note("A"))
+    svc.write_note(WRITER, "Inbox/B.md", note("B"))
+    r = svc.log_session(WRITER, "codex", "did stuff", "created A and B", "shared")
+    res = svc.revert_session(LOCAL_ADMIN, r["path"], "batu")
+    assert set(res["reverted"]) == {"Inbox/A.md", "Inbox/B.md"} and res["retired_log"] is True
+    assert not (vault / "Inbox/A.md").exists() and not (vault / "Inbox/B.md").exists()
+    assert svc.index.get("Inbox/A.md") is None
+    assert "status: \"retired\"" in (vault / r["path"]).read_text()
+    assert svc.index.get(r["path"])["status"] == "retired"
+
+
+def test_revert_session_can_skip_a_note(svc, vault):
+    svc.write_note(WRITER, "Inbox/A.md", note("A"))
+    svc.write_note(WRITER, "Inbox/B.md", note("B"))
+    r = svc.log_session(WRITER, "codex", "did stuff", "created A and B", "shared")
+    res = svc.revert_session(LOCAL_ADMIN, r["path"], "batu", skip_paths={"Inbox/B.md"})
+    assert res["reverted"] == ["Inbox/A.md"] and res["skipped"] == ["Inbox/B.md"]
+    assert not (vault / "Inbox/A.md").exists() and (vault / "Inbox/B.md").exists()
+
+
+def test_revert_session_aborts_cleanly_on_conflict(svc, vault):
+    r0 = svc.write_note(WRITER, "Inbox/A.md", note("A", "first"))
+    r = svc.log_session(WRITER, "codex", "did stuff", "created A", "shared")
+    svc.write_note(WRITER, "Inbox/A.md", note("A", "completely different content now"),
+                   mode="replace", expected_sha=r0["sha"])
+    res = svc.revert_session(LOCAL_ADMIN, r["path"], "batu")
+    assert res["reverted"] == [] and "changed again after this session" in res["reason"]
+    assert "completely different content now" in (vault / "Inbox/A.md").read_text()
+    assert split_frontmatter((vault / r["path"]).read_text())[0]["status"] != "retired"
+
+
+def test_revert_session_requires_admin(svc):
+    r = svc.log_session(WRITER, "codex", "did stuff", "nothing much", "shared")
+    with pytest.raises(WriteError) as e:
+        svc.revert_session(WRITER, r["path"], "codex")
+    assert e.value.code == 403

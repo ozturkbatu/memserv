@@ -113,3 +113,21 @@ def test_status_omits_managed_interest_when_unset(svc, monkeypatch):
     ask, secret, say, out = script(["Mia Acme", "mia@acme.test", PH, PH, "mia@acme.test", PH, "4", "q"])
     assert run(svc, ask, secret, say) == 0
     assert not any("managed service" in str(l) for l in out)
+
+
+def test_sessions_panel_previews_and_reverts_a_session(svc, vault):
+    from memserv.auth import Principal
+    writer = Principal("codex", read=("**",), write=("Inbox/**", "00 OS/04 Sessions/**"))
+    svc.write_note(writer, "Inbox/A.md",
+                   "---\nbusiness: shared\ntype: idea\nstatus: draft\ndate: 2026-12-16\n---\n# A\n\nbody\n")
+    r = svc.log_session(writer, "codex", "did stuff", "created A", "shared")
+    ask, secret, say, out = script(["1", "", "yes"])
+    _sessions_run(svc, "batu", ask, say)
+    assert any("Inbox/A.md" in line for line in out)
+    assert any("Reverted" in line for line in out)
+    assert not (vault / "Inbox/A.md").exists()
+
+
+def _sessions_run(svc, me, ask, say):
+    from memserv.admin import _sessions
+    _sessions(svc, me, ask, say)

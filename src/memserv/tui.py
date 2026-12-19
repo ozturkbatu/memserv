@@ -16,6 +16,7 @@ from textual.widgets import Button, ContentSwitcher, DataTable, Footer, Input, L
 
 from .auth import LOCAL_ADMIN
 from .service import CONFIRM_PAGE, MemoryService
+from .write import WriteError
 
 BRAND = "memserv"
 
@@ -501,9 +502,98 @@ class UpdatePanel(Vertical):
                    else f"Update failed: {res.get('reason', 'unknown reason')}")
 
 
+class SessionsPanel(Vertical):
+    """Undo the notes a past session wrote: pick a session, review what it touched, revert all or some of it."""
+
+    def __init__(self, *a, **kw) -> None:
+        super().__init__(*a, **kw)
+        self._session_path: str | None = None
+        self._skip: set[str] = set()
+
+    def compose(self) -> ComposeResult:
+        yield DataTable(id="sessions-table", cursor_type="row")
+        with Horizontal(classes="panel-actions"):
+            yield Button("Review", id="review-session")
+        yield Label("Notes this session wrote:", classes="hint")
+        yield DataTable(id="session-notes-table", cursor_type="row")
+        with Horizontal(classes="panel-actions"):
+            yield Button("Toggle skip", id="toggle-skip")
+            yield Button("Revert", id="revert-session", variant="error")
+        yield Label("", id="sessions-msg", classes="msg")
+
+    def on_mount(self) -> None:
+        self.query_one("#sessions-table", DataTable).add_columns("Session", "Business")
+        self.query_one("#session-notes-table", DataTable).add_columns("Note", "Skip?")
+        self.reload()
+
+    def reload(self) -> None:
+        svc: MemoryService = self.app.svc  # type: ignore[attr-defined]
+        t = self.query_one("#sessions-table", DataTable)
+        t.clear()
+        rows = sorted(svc.list_notes(LOCAL_ADMIN, prefix="00 OS/04 Sessions/", type="log"),
+                     key=lambda r: r["path"], reverse=True)
+        for r in rows[:50]:
+            t.add_row(r["title"], r["business"], key=r["path"])
+        self._session_path, self._skip = None, set()
+        self._reload_notes([])
+
+    def _reload_notes(self, content: list[dict]) -> None:
+        nt = self.query_one("#session-notes-table", DataTable)
+        nt.clear()
+        for c in content:
+            nt.add_row(c["path"], "yes" if c["path"] in self._skip else "", key=c["path"])
+
+    @on(Button.Pressed, "#review-session")
+    def _pick_session(self) -> None:
+        svc: MemoryService = self.app.svc  # type: ignore[attr-defined]
+        t = self.query_one("#sessions-table", DataTable)
+        msg = self.query_one("#sessions-msg", Label)
+        if t.row_count == 0:
+            return
+        self._session_path = t.coordinate_to_cell_key(t.cursor_coordinate).row_key.value
+        self._skip = set()
+        try:
+            info = svc.session_commits(LOCAL_ADMIN, self._session_path)
+        except WriteError as e:
+            msg.update(str(e))
+            self._reload_notes([])
+            return
+        self._content = info["content"]
+        self._reload_notes(self._content)
+        msg.update("Nothing to revert for this session." if not self._content else "")
+
+    @on(Button.Pressed, "#toggle-skip")
+    def _toggle_skip(self) -> None:
+        nt = self.query_one("#session-notes-table", DataTable)
+        if nt.row_count == 0:
+            return
+        path = nt.coordinate_to_cell_key(nt.cursor_coordinate).row_key.value
+        self._skip ^= {path}
+        self._reload_notes(getattr(self, "_content", []))
+
+    @on(Button.Pressed, "#revert-session")
+    @work
+    async def _revert(self) -> None:
+        svc: MemoryService = self.app.svc  # type: ignore[attr-defined]
+        msg = self.query_one("#sessions-msg", Label)
+        if not self._session_path or not getattr(self, "_content", []):
+            return
+        n = len(self._content) - len(self._skip)
+        ok = await self.app.push_screen_wait(ConfirmModal(f"Revert {n} note(s) from this session?"))
+        if not ok:
+            return
+        res = svc.revert_session(LOCAL_ADMIN, self._session_path, self.app.who, self._skip)  # type: ignore[attr-defined]
+        if res.get("reverted"):
+            msg.update(f"Reverted {len(res['reverted'])} note(s). Session log retired: {res['retired_log']}.")
+        else:
+            msg.update(f"Nothing was changed: {res.get('reason', 'unknown reason')}")
+        self.reload()
+
+
 NAV = (("people", "People", PeoplePanel), ("invites", "Invite links", InvitesPanel),
        ("connectors", "Connected assistants", ConnectorsPanel), ("status", "Status", StatusPanel),
-       ("retired", "Retired notes", RetiredNotesPanel), ("updates", "Updates", UpdatePanel))
+       ("retired", "Retired notes", RetiredNotesPanel), ("updates", "Updates", UpdatePanel),
+       ("sessions", "Sessions", SessionsPanel))
 
 
 class DashboardScreen(Screen):
