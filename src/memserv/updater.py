@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -57,6 +58,13 @@ def apply() -> dict:
     install = _pip_reinstall(python, src)
     if install.returncode != 0:
         return {"updated": False, "reason": (install.stderr or "reinstall failed")[:300]}
+    if sys.platform.startswith("linux"):
+        # -n: fail at once if this needs a password, rather than hang (there is no terminal to type one into
+        # when this runs unattended over the ops endpoint). Only works if the admin granted a scoped
+        # NOPASSWD rule for exactly this command, e.g. during `memserv init`'s managed-service consent step.
+        restarted = _run(["sudo", "-n", "systemctl", "restart", "memserv"], timeout=30)
+        if restarted.returncode == 0:
+            return {"updated": True, "restart_needed": False, "restarted": True}
     return {"updated": True, "restart_needed": True,
             "restart_hint": "Restart the memserv service for this to take effect: "
                             "`sudo systemctl restart memserv` (Linux) or restart the launchd job (macOS)."}

@@ -87,3 +87,44 @@ def test_service_check_and_apply_update_require_admin(svc, monkeypatch):
     assert svc.check_update(LOCAL_ADMIN) == {"checked": False,
                                              "reason": "no source checkout configured (MEMSERV_SOURCE); "
                                                        "set it in memserv.env, pointing at the git clone"}
+
+
+def test_apply_restarts_itself_on_linux_when_sudo_allows_it(repos, monkeypatch):
+    origin, source = repos
+    monkeypatch.setenv("MEMSERV_SOURCE", str(source))
+    monkeypatch.setenv("MEMSERV_PYTHON", "/usr/bin/python3")
+    monkeypatch.setattr(updater, "_pip_reinstall", lambda python, src: SimpleNamespace(returncode=0, stderr=""))
+    monkeypatch.setattr(updater.sys, "platform", "linux")
+    calls = []
+
+    def fake_run(args, cwd=None, timeout=60):
+        calls.append(args)
+        if args[:2] == ["sudo", "-n"]:
+            return SimpleNamespace(returncode=0, stderr="")
+        return subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    monkeypatch.setattr(updater, "_run", fake_run)
+    (origin / "new.txt").write_text("x")
+    _git("add", "-A", cwd=origin)
+    _git("commit", "-q", "-m", "second", cwd=origin)
+    res = updater.apply()
+    assert res == {"updated": True, "restart_needed": False, "restarted": True}
+    assert ["sudo", "-n", "systemctl", "restart", "memserv"] in calls
+
+
+def test_apply_falls_back_to_a_hint_when_sudo_is_not_granted(repos, monkeypatch):
+    origin, source = repos
+    monkeypatch.setenv("MEMSERV_SOURCE", str(source))
+    monkeypatch.setenv("MEMSERV_PYTHON", "/usr/bin/python3")
+    monkeypatch.setattr(updater, "_pip_reinstall", lambda python, src: SimpleNamespace(returncode=0, stderr=""))
+    monkeypatch.setattr(updater.sys, "platform", "linux")
+
+    def fake_run(args, cwd=None, timeout=60):
+        if args[:2] == ["sudo", "-n"]:
+            return SimpleNamespace(returncode=1, stderr="sudo: a password is required")
+        return subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    monkeypatch.setattr(updater, "_run", fake_run)
+    (origin / "new.txt").write_text("x")
+    _git("add", "-A", cwd=origin)
+    _git("commit", "-q", "-m", "second", cwd=origin)
+    res = updater.apply()
+    assert res["updated"] is True and res["restart_needed"] is True and "restart_hint" in res

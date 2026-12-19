@@ -197,7 +197,7 @@ def test_init_records_managed_service_interest_only_when_asked(tmp_path, monkeyp
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(shutil, "which", lambda n: None)
     ask, secret = answers([str(tmp_path / "d10"), "Acme GmbH", "47657", "", "Mia", "mia@acme.test", PH, PH,
-                           "", "yes"])                                      # support: skip, managed interest: yes
+                           "", "yes", ""])                         # support: skip, managed interest: yes, sudo: skip
     out = []
     assert init_mod.run(ask, secret, out.append) == 0
     env = (tmp_path / "d10" / "memserv.env").read_text()
@@ -209,3 +209,42 @@ def test_init_records_managed_service_interest_only_when_asked(tmp_path, monkeyp
     assert init_mod.run(ask2, secret2, lambda *_: None) == 0
     env2 = (tmp_path / "d11" / "memserv.env").read_text()
     assert "MEMSERV_MANAGED_INTEREST" not in env2
+
+
+def test_grant_restart_sudo_writes_a_validated_scoped_rule(monkeypatch, tmp_path):
+    monkeypatch.setattr(init_mod.sys, "platform", "linux")
+    monkeypatch.setattr(shutil, "which", lambda n: {"systemctl": "/usr/bin/systemctl", "visudo": "/usr/sbin/visudo"}.get(n))
+    calls = []
+
+    def fake_run(args, **kw):
+        calls.append(args)
+        if args[0] == "visudo":
+            path = args[args.index("-f") + 1]
+            assert "ALL=(root) NOPASSWD: /usr/bin/systemctl restart memserv" in open(path).read()
+            class R: returncode = 0
+            return R()
+        class R: returncode = 0
+        return R()
+    out = []
+    assert init_mod.grant_restart_sudo("svcuser", out.append, fake_run) is True
+    assert any("Granted" in l for l in out)
+    assert ["cp", calls[0][calls[0].index("-f") + 1], "/etc/sudoers.d/memserv-update"] in [c for c in calls if c[0] == "cp"]
+
+
+def test_grant_restart_sudo_refuses_to_write_an_invalid_rule(monkeypatch):
+    monkeypatch.setattr(init_mod.sys, "platform", "linux")
+    monkeypatch.setattr(shutil, "which", lambda n: {"systemctl": "/usr/bin/systemctl", "visudo": "/usr/sbin/visudo"}.get(n))
+
+    def fake_run(args, **kw):
+        class R: returncode = 1
+        return R()
+    out = []
+    assert init_mod.grant_restart_sudo("svcuser", out.append, fake_run) is False
+    assert any("failed validation" in l for l in out)
+
+
+def test_grant_restart_sudo_skips_on_macos(monkeypatch):
+    monkeypatch.setattr(init_mod.sys, "platform", "darwin")
+    out = []
+    assert init_mod.grant_restart_sudo("svcuser", out.append, lambda *a, **k: None) is False
+    assert any("isn't available on this platform" in l for l in out)

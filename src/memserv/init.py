@@ -126,6 +126,39 @@ def install_tunnel(token: str, host: str, slug: str, data: Path, say, run_cmd) -
             f"sudo systemctl enable --now {unit_name}")
 
 
+def grant_restart_sudo(user: str, say, run_cmd) -> bool:
+    """Let the service user run exactly `systemctl restart memserv` without a password, nothing else,
+    so an approved automatic update can finish without anyone typing a sudo password. Linux only;
+    validates with `visudo` before touching the live sudoers config, and never guesses past a failure."""
+    if not sys.platform.startswith("linux"):
+        say("Automatic restart after an update isn't available on this platform yet; you'll restart it by hand.")
+        return False
+    systemctl = shutil.which("systemctl") or "/usr/bin/systemctl"
+    if not shutil.which("visudo"):
+        say("`visudo` isn't available, so this can't be set up safely automatically. To grant it yourself, add a "
+            f"file to /etc/sudoers.d/ containing:\n  {user} ALL=(root) NOPASSWD: {systemctl} restart memserv")
+        return False
+    line = f"{user} ALL=(root) NOPASSWD: {systemctl} restart memserv\n"
+    tmp = Path(f"/tmp/.memserv-sudoers-{os.getpid()}")
+    tmp.write_text(line)
+    os.chmod(tmp, 0o440)
+    valid = run_cmd(["visudo", "-c", "-f", str(tmp)], capture_output=True, text=True, check=False)
+    if getattr(valid, "returncode", 1) != 0:
+        tmp.unlink(missing_ok=True)
+        say("That permission line failed validation, so nothing was changed. You can add it yourself to "
+            f"/etc/sudoers.d/:\n  {line.strip()}")
+        return False
+    moved = run_cmd(["cp", str(tmp), "/etc/sudoers.d/memserv-update"], check=False)
+    tmp.unlink(missing_ok=True)
+    if getattr(moved, "returncode", 1) != 0:
+        say("Could not write it automatically (this needs root). Add it yourself to /etc/sudoers.d/:\n"
+            f"  {line.strip()}")
+        return False
+    run_cmd(["chmod", "440", "/etc/sudoers.d/memserv-update"], check=False)
+    say("Granted: this account may restart the memserv service, and nothing else, without a password.")
+    return True
+
+
 def run(ask: Callable[[str], str] = input, secret: Callable[[str], str] = getpass.getpass, say=print,
         data_dir: str | None = None, run_cmd=subprocess.run) -> int:
     say("memserv setup. It takes about five minutes and you can stop at any time.\n")
@@ -206,6 +239,11 @@ def run(ask: Callable[[str], str] = input, secret: Callable[[str], str] = getpas
         with open(data / "memserv.env", "a", encoding="utf-8") as f:
             f.write("MEMSERV_MANAGED_INTEREST=yes\n")
         say("Noted (visible to you in `memserv admin` any time). We'll reach out when it's ready.")
+        say(f"\nFor automatic updates to actually finish without anyone typing a password, this account "
+            f"({getpass.getuser()}) would need one narrow, specific permission: restart the memserv service, "
+            "and nothing else. Without it, an update still applies but waits for someone to restart it by hand.")
+        if ask("Grant exactly that permission now? Type yes, or press enter to skip: ").strip().lower() == "yes":
+            grant_restart_sudo(getpass.getuser(), say, run_cmd)
 
     exe = shutil.which("memserv") or f"{sys.executable} -m memserv.cli"
     unit = (data / ("com.memserv.server.plist" if sys.platform == "darwin" else "memserv.service"))
