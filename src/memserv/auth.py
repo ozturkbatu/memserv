@@ -32,6 +32,7 @@ class Principal:
     admin: bool = False
     ingest: bool = False      # may upload and delete derived (ingested) notes in bulk
     operator: bool = False    # may call only the ops endpoints (check/apply update); never notes, never people
+    exclusive: bool = False   # a second write from this same token while one is still in flight is refused, not queued
 
     def can_read(self, path: str) -> bool:
         return match_any(path, self.read)
@@ -84,7 +85,8 @@ class TokenStore:
         os.replace(tmp, self.path)
 
     def create(self, name: str, read=("**",), write=(), max_visibility="internal", admin=False, ingest=False,
-               email: str | None = None, role: str | None = None, operator: bool = False) -> str:
+               email: str | None = None, role: str | None = None, operator: bool = False,
+               exclusive: bool = False) -> str:
         if max_visibility not in VISIBILITY_ORDER:
             raise ValueError(f"unknown visibility {max_visibility!r}")
         with self._lock:
@@ -95,7 +97,7 @@ class TokenStore:
             tokens.append({
                 "name": name, "hash": _hash(token), "read": list(read), "write": list(write),
                 "max_visibility": max_visibility, "admin": bool(admin), "ingest": bool(ingest),
-                "operator": bool(operator),
+                "operator": bool(operator), "exclusive": bool(exclusive),
                 "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             })
             if email:
@@ -106,7 +108,7 @@ class TokenStore:
         return token
 
     def update(self, name: str, read=None, write=None, max_visibility=None, admin=None, ingest=None,
-               email=None, role=None, operator=None) -> bool:
+               email=None, role=None, operator=None, exclusive=None) -> bool:
         """Change scopes of an existing token. The token itself stays valid."""
         if max_visibility is not None and max_visibility not in VISIBILITY_ORDER:
             raise ValueError(f"unknown visibility {max_visibility!r}")
@@ -122,6 +124,7 @@ class TokenStore:
                     if email is not None: t["email"] = email.strip().lower()
                     if role is not None: t["role"] = role
                     if operator is not None: t["operator"] = bool(operator)
+                    if exclusive is not None: t["exclusive"] = bool(exclusive)
                     self._save(tokens)
                     return True
         return False
@@ -138,7 +141,8 @@ class TokenStore:
     def list(self) -> list[dict]:
         return [{**{k: v for k, v in t.items() if k not in ("hash", "confirm_hash", "passphrase_hash")},
                  "has_confirm_key": bool(t.get("confirm_hash")), "has_passphrase": bool(t.get("passphrase_hash")),
-                 "role": t.get("role") or "user", "email": t.get("email", ""), "operator": bool(t.get("operator"))}
+                 "role": t.get("role") or "user", "email": t.get("email", ""), "operator": bool(t.get("operator")),
+                 "exclusive": bool(t.get("exclusive"))}
                 for t in self._load()]
 
     # ---- confirm key: a second secret that belongs to a person, never given to an agent ----
@@ -287,7 +291,7 @@ class TokenStore:
                              ingest=False, operator=True)
         return Principal(found["name"], tuple(found.get("read", ["**"])), tuple(found.get("write", [])),
                          found.get("max_visibility", "internal"), bool(found.get("admin", False)),
-                         bool(found.get("ingest", False)))
+                         bool(found.get("ingest", False)), exclusive=bool(found.get("exclusive", False)))
 
 
 @dataclass

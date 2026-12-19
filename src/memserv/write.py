@@ -39,6 +39,8 @@ SECRET_PATTERNS = [
 ]
 
 _write_lock = threading.Lock()
+_inflight_lock = threading.Lock()
+_inflight: set[str] = set()     # names of exclusive tokens with a write currently in progress
 
 
 class WriteError(Exception):
@@ -166,6 +168,21 @@ class Writer:
     # ---- write ----------------------------------------------------------
     def write_note(self, who: Principal, path: str, content: str, mode: str = "create",
                    expected_sha: str | None = None) -> dict:
+        if who.exclusive:
+            with _inflight_lock:
+                if who.name in _inflight:
+                    err = WriteError(f"a write from {who.name!r} is already in progress; try again shortly", 409)
+                    self.audit(who, f"write_note:{mode}", path, f"refused:{err.code}", str(err))
+                    raise err
+                _inflight.add(who.name)
+            try:
+                return self._write_audited(who, path, content, mode, expected_sha)
+            finally:
+                with _inflight_lock:
+                    _inflight.discard(who.name)
+        return self._write_audited(who, path, content, mode, expected_sha)
+
+    def _write_audited(self, who: Principal, path: str, content: str, mode: str, expected_sha: str | None) -> dict:
         try:
             result = self._write(who, path, content, mode, expected_sha)
         except WriteError as e:

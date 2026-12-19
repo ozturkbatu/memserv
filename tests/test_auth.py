@@ -81,3 +81,14 @@ def test_operator_flag_toggles_via_update(tmp_path):
     assert ts.verify(tok).operator is True
     ts.update("panel", operator=False)
     assert ts.verify(tok).operator is False
+
+
+def test_exclusive_flag_toggles_via_update(tmp_path):
+    ts = TokenStore(tmp_path / "t.json")
+    tok = ts.create("hermes")
+    assert ts.verify(tok).exclusive is False
+    ts.update("hermes", exclusive=True)
+    assert ts.verify(tok).exclusive is True
+    assert any(t["exclusive"] for t in ts.list() if t["name"] == "hermes")
+    ts.update("hermes", exclusive=False)
+    assert ts.verify(tok).exclusive is False

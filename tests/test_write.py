@@ -252,3 +252,33 @@ def test_revert_session_requires_admin(svc):
     with pytest.raises(WriteError) as e:
         svc.revert_session(WRITER, r["path"], "codex")
     assert e.value.code == 403
+
+
+def test_exclusive_token_rejects_an_overlapping_write(svc):
+    writer = Principal("hermes", write=("Inbox/**",), exclusive=True)
+    from memserv.write import _inflight
+    _inflight.add("hermes")   # simulate a write already in progress on another thread
+    try:
+        with pytest.raises(WriteError) as e:
+            svc.write_note(writer, "Inbox/A.md", note("A"))
+        assert e.value.code == 409 and "already in progress" in str(e.value)
+    finally:
+        _inflight.discard("hermes")
+    svc.write_note(writer, "Inbox/A.md", note("A"))  # works once the slot is free
+
+
+def test_non_exclusive_token_is_unaffected_by_an_inflight_name_collision(svc):
+    from memserv.write import _inflight
+    writer = Principal("hermes", write=("Inbox/**",), exclusive=False)
+    _inflight.add("hermes")
+    try:
+        svc.write_note(writer, "Inbox/A.md", note("A"))  # not exclusive: ignores the inflight set entirely
+    finally:
+        _inflight.discard("hermes")
+
+
+def test_exclusive_token_batch_write_does_not_self_block(svc):
+    writer = Principal("hermes", write=("Inbox/**",), exclusive=True)
+    res = svc.write_notes(writer, [{"path": "Inbox/A.md", "content": note("A")},
+                                   {"path": "Inbox/B.md", "content": note("B")}])
+    assert all(r["ok"] for r in res["results"])
