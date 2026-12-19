@@ -23,13 +23,31 @@ SUPPORT_NAME = "Marketitive Support"
 SUPPORT_EMAIL = "support@marketitive.com"
 
 
-def env_text(data: Path, port: int, host: str) -> str:
+def env_text(data: Path, port: int, host: str, source: Path | None = None) -> str:
     hosts = [f"127.0.0.1:{port}", f"localhost:{port}"] + ([host] if host else [])
     lines = [f"MEMSERV_VAULT={data}/store", f"MEMSERV_STATE={data}/state", "MEMSERV_BIND=127.0.0.1", f"MEMSERV_PORT={port}",
              f"MEMSERV_ALLOWED_HOSTS={','.join(hosts)}"]
     if host:
         lines.append(f"MEMSERV_PUBLIC_URL=https://{host}")
+    if source:
+        lines.append(f"MEMSERV_SOURCE={source}")
+        lines.append(f"MEMSERV_PYTHON={sys.executable}")
     return "\n".join(lines) + "\n"
+
+
+def _detect_source_checkout() -> Path | None:
+    """Best-effort: `memserv init` is usually run from the git clone (`git clone ... && cd memserv && ... &&
+    memserv init`), so the self-update feature records that directory now, while it is known, rather than
+    guessing later from the installed package's own location (which, once installed, no longer points back
+    at the checkout it came from)."""
+    cwd = Path.cwd()
+    if (cwd / ".git").is_dir() and (cwd / "pyproject.toml").is_file():
+        try:
+            if 'name = "memserv"' in (cwd / "pyproject.toml").read_text(encoding="utf-8"):
+                return cwd
+        except OSError:
+            return None
+    return None
 
 
 POLICY = """# Settings for this company's memory. Safe defaults for a business that works through ChatGPT or Claude.
@@ -158,7 +176,7 @@ def run(ask: Callable[[str], str] = input, secret: Callable[[str], str] = getpas
     (data / "store").joinpath(".gitignore").write_text("")
     if shutil.which("git") and not (data / "store" / ".git").exists():
         run_cmd(["git", "-C", str(data / "store"), "init", "-q"], check=False)
-    (data / "memserv.env").write_text(env_text(data, port, host))
+    (data / "memserv.env").write_text(env_text(data, port, host, _detect_source_checkout()))
     os.chmod(data / "memserv.env", 0o600)
     (data / "state" / "policy.toml").write_text(f'businesses = ["{slug}"]\n' + POLICY)
 

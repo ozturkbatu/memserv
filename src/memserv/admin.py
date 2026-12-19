@@ -58,7 +58,8 @@ def run(svc: MemoryService, ask: Callable[[str], str] = input, secret: Callable[
     if reset_passphrase_for:
         return 0 if _reset_passphrase(svc, who, reset_passphrase_for, ask, secret, say) else 1
     while True:
-        say("\n  1  People        2  Invite links        3  Connected assistants        4  Status        5  Reset a passphrase        q  Quit")
+        say("\n  1  People        2  Invite links        3  Connected assistants        4  Status        "
+            "5  Reset a passphrase        6  Retired notes        7  Check for updates        q  Quit")
         choice = ask("> ").strip().lower()
         if choice in ("q", "quit", ""):
             return 0
@@ -73,6 +74,10 @@ def run(svc: MemoryService, ask: Callable[[str], str] = input, secret: Callable[
         elif choice == "5":
             target = ask("Email of the person whose passphrase you are resetting: ").strip()
             _reset_passphrase(svc, who, target, ask, secret, say)
+        elif choice == "6":
+            _retired_notes(svc, who, ask, say)
+        elif choice == "7":
+            _updates(svc, ask, say)
 
 
 def _people(svc, me, ask, say):
@@ -150,6 +155,45 @@ def _status(svc, say):
     say(f"  address: {svc.base_url()}")
     st = svc.index.stats(LOCAL_ADMIN)
     say(f"  people: {len([t for t in svc.tokens.list() if t.get('email')])}   notes: {st.get('notes', st.get('total', '?'))}")
+
+
+def _retired_notes(svc, me, ask, say):
+    """Review notes an agent has flagged by retiring them, and permanently remove one if it truly should go."""
+    rows = svc.retired_notes(LOCAL_ADMIN)
+    if not rows:
+        say("No retired notes.")
+        return
+    for i, r in enumerate(rows, 1):
+        say(f"  {i}. {r['path']}  ({r['business']}, {r['status']}, {r['date']})")
+    say("  d <n>: permanently delete   enter: back")
+    cmd = ask("> ").split(maxsplit=1)
+    if cmd[:1] != ["d"] or len(cmd) != 2 or not cmd[1].isdigit() or not (1 <= int(cmd[1]) <= len(rows)):
+        return
+    target = rows[int(cmd[1]) - 1]
+    say(f"This permanently deletes {target['path']!r} from the live store. It stays in the store's git history, "
+        "but no agent or search will ever see it again.")
+    if ask("Type yes to delete it: ").strip().lower() != "yes":
+        return
+    res = svc.remove_note(LOCAL_ADMIN, target["path"], me)
+    say(f"Deleted. (committed: {res['committed']})")
+
+
+def _updates(svc, ask, say):
+    res = svc.check_update(LOCAL_ADMIN)
+    if not res.get("checked"):
+        say(f"Could not check for updates: {res.get('reason', 'unknown reason')}")
+        return
+    if res["behind"] == 0:
+        say("Up to date.")
+        return
+    say(f"{res['behind']} commit(s) behind origin/main ({res['source']}).")
+    if ask("Pull and reinstall now? Type yes: ").strip().lower() != "yes":
+        return
+    out = svc.apply_update(LOCAL_ADMIN)
+    if out.get("updated"):
+        say("Updated. " + out.get("restart_hint", ""))
+    else:
+        say(f"Update failed: {out.get('reason', 'unknown reason')}")
 
 
 def _reset_passphrase(svc: MemoryService, me: str, identifier: str, ask, secret, say) -> bool:

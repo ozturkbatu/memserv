@@ -147,3 +147,37 @@ def test_author_is_stamped_from_the_token_and_survives_replace(tmp_path):
     assert 'author: "anna-claude"' in text and 'edited_by: "ben-codex"' in text
     w.write_note(ben, "T.md", "more", mode="append")
     assert 'edited_by: "ben-codex"' in (vault / "T.md").read_text()
+
+
+RETIRED = "---\nbusiness: shared\ntype: idea\nstatus: retired\ndate: 2026-12-16\n---\n# {t}\n\nbody\n"
+
+
+def test_remove_note_requires_admin(svc):
+    svc.write_note(WRITER, "Inbox/Gone.md", RETIRED.format(t="Gone"))
+    with pytest.raises(WriteError) as e:
+        svc.remove_note(WRITER, "Inbox/Gone.md", "codex")
+    assert e.value.code == 403
+
+
+def test_remove_note_requires_already_retired(svc):
+    svc.write_note(WRITER, "Inbox/Active.md", note("Active"))
+    with pytest.raises(WriteError) as e:
+        svc.remove_note(LOCAL_ADMIN, "Inbox/Active.md", "admin")
+    assert e.value.code == 409
+
+
+def test_remove_note_deletes_and_commits(svc, vault):
+    svc.write_note(WRITER, "Inbox/Gone2.md", RETIRED.format(t="Gone2"))
+    res = svc.remove_note(LOCAL_ADMIN, "Inbox/Gone2.md", "admin")
+    assert res == {"path": "Inbox/Gone2.md", "deleted": True, "committed": True}
+    assert not (vault / "Inbox/Gone2.md").exists()
+    assert svc.index.get("Inbox/Gone2.md") is None
+    log = subprocess.run(["git", "-C", str(vault), "log", "--format=%an|%s", "-1"], capture_output=True, text=True).stdout
+    assert log.startswith("admin|memserv: hard-delete")
+
+
+def test_retired_notes_lists_only_retired(svc):
+    svc.write_note(WRITER, "Inbox/Keep.md", note("Keep"))
+    svc.write_note(WRITER, "Inbox/Ret.md", RETIRED.format(t="Ret"))
+    paths = {r["path"] for r in svc.retired_notes(LOCAL_ADMIN)}
+    assert "Inbox/Ret.md" in paths and "Inbox/Keep.md" not in paths

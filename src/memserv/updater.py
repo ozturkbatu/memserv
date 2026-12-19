@@ -1,0 +1,62 @@
+"""Self-update: how far behind `origin/main` the local git checkout is, and pulling + reinstalling it.
+Needs MEMSERV_SOURCE (the git clone `memserv init` was run from) and MEMSERV_PYTHON (the interpreter that
+installed it), both written to memserv.env by `memserv init` when it is run from inside that clone."""
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+
+def _run(args: list[str], cwd: Path | None = None, timeout: int = 60):
+    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+
+
+def _pip_reinstall(python: str, src: Path):
+    """Split out so a test can stub it without actually reinstalling the running interpreter's own package."""
+    return _run([python, "-m", "pip", "install", "--quiet", "--force-reinstall", "--no-deps", str(src)], timeout=300)
+
+
+def source_dir() -> Path | None:
+    raw = os.environ.get("MEMSERV_SOURCE", "").strip()
+    if not raw:
+        return None
+    p = Path(raw).expanduser()
+    return p if (p / ".git").is_dir() else None
+
+
+def check() -> dict:
+    """How many commits behind origin/main the local checkout is. Does not change anything."""
+    src = source_dir()
+    if src is None:
+        return {"checked": False, "reason": "no source checkout configured (MEMSERV_SOURCE); "
+                                             "set it in memserv.env, pointing at the git clone"}
+    fetch = _run(["git", "fetch", "--quiet", "origin"], cwd=src, timeout=30)
+    if fetch.returncode != 0:
+        return {"checked": False, "reason": (fetch.stderr or "git fetch failed")[:200]}
+    count = _run(["git", "rev-list", "--count", "HEAD..origin/main"], cwd=src)
+    if count.returncode != 0:
+        return {"checked": False, "reason": (count.stderr or "git rev-list failed")[:200]}
+    behind = int(count.stdout.strip() or 0)
+    return {"checked": True, "behind": behind, "source": str(src)}
+
+
+def apply() -> dict:
+    """Pull the latest commit and reinstall the package in place. Does not restart the running service:
+    that needs a privileged command (systemctl/launchctl) this process may not have, so the result tells
+    the admin exactly what to run."""
+    src = source_dir()
+    if src is None:
+        return {"updated": False, "reason": "no source checkout configured (MEMSERV_SOURCE)"}
+    python = os.environ.get("MEMSERV_PYTHON", "").strip()
+    if not python:
+        return {"updated": False, "reason": "no interpreter configured (MEMSERV_PYTHON)"}
+    pull = _run(["git", "pull", "--ff-only", "origin", "main"], cwd=src, timeout=120)
+    if pull.returncode != 0:
+        return {"updated": False, "reason": (pull.stderr or "git pull failed")[:300]}
+    install = _pip_reinstall(python, src)
+    if install.returncode != 0:
+        return {"updated": False, "reason": (install.stderr or "reinstall failed")[:300]}
+    return {"updated": True, "restart_needed": True,
+            "restart_hint": "Restart the memserv service for this to take effect: "
+                            "`sudo systemctl restart memserv` (Linux) or restart the launchd job (macOS)."}

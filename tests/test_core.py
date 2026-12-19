@@ -39,6 +39,17 @@ def test_retired_notes_excluded_by_default(svc):
     assert "98 Administrative/01 Projects/Old Plan.md" in paths
 
 
+def test_list_notes_retired_and_status_filters(svc):
+    paths = {n["path"] for n in svc.list_notes(LOCAL_ADMIN, prefix="98 Administrative/01 Projects/")}
+    assert "98 Administrative/01 Projects/Old Plan.md" not in paths
+    paths = {n["path"] for n in svc.list_notes(LOCAL_ADMIN, prefix="98 Administrative/01 Projects/",
+                                               include_retired=True)}
+    assert "98 Administrative/01 Projects/Old Plan.md" in paths
+    superseded = svc.list_notes(LOCAL_ADMIN, status="superseded", include_retired=True)
+    assert {n["path"] for n in superseded} == {"98 Administrative/01 Projects/Old Plan.md"}
+    assert svc.list_notes(LOCAL_ADMIN, business="nonexistent-business") == []
+
+
 def test_private_hidden_from_internal_token(svc):
     internal = Principal("c", max_visibility="internal")
     assert svc.search(internal, "anniversary surprise")["abstained"] is True
@@ -75,10 +86,21 @@ def test_graph_edges_resolve(svc):
 
 def test_backlinks_and_path(svc):
     bl = svc.backlinks(LOCAL_ADMIN, "98 Administrative/01 Projects/Memory Service.md")
-    assert {b["path"] for b in bl} == {"98 Administrative/01 Projects/Watchdog Agent.md",
-                                      "98 Administrative/01 Projects/Old Plan.md"}
+    assert {b["path"] for b in bl} == {"98 Administrative/01 Projects/Watchdog Agent.md"}
+    bl_all = svc.backlinks(LOCAL_ADMIN, "98 Administrative/01 Projects/Memory Service.md", include_retired=True)
+    assert {b["path"] for b in bl_all} == {"98 Administrative/01 Projects/Watchdog Agent.md",
+                                           "98 Administrative/01 Projects/Old Plan.md"}
     p = svc.graph_path(LOCAL_ADMIN, "00 OS/MOC - Vault Index.md", "98 Administrative/01 Projects/Memory Service.md")
     assert p["hops"] == 2
+
+
+def test_neighbors_excludes_retired_by_default(svc):
+    near = svc.neighbors(LOCAL_ADMIN, "98 Administrative/01 Projects/Memory Service.md", depth=1)
+    paths = {n["path"] for n in near["nodes"]}
+    assert "98 Administrative/01 Projects/Old Plan.md" not in paths
+    near_all = svc.neighbors(LOCAL_ADMIN, "98 Administrative/01 Projects/Memory Service.md", depth=1,
+                             include_retired=True)
+    assert "98 Administrative/01 Projects/Old Plan.md" in {n["path"] for n in near_all["nodes"]}
 
 
 def test_graph_respects_visibility(svc):

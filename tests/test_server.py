@@ -31,6 +31,7 @@ def live(vault, tmp_path):
         "admin": svc.tokens.create("admin", read=["**"], write=["**"], max_visibility="private", admin=True),
         "hermes": svc.tokens.create("hermes", read=["**"], write=["00 OS/08 Agent Output/**"]),
         "reader": svc.tokens.create("reader", read=["98 Administrative/**"], write=[]),
+        "panel": svc.tokens.create("panel", operator=True),
     }
     server = uvicorn.Server(uvicorn.Config(create_app(svc, settings), host="127.0.0.1", port=port, log_level="warning"))
     t = threading.Thread(target=server.run, daemon=True)
@@ -159,3 +160,24 @@ def test_tool_annotations_declare_read_only(live):
         assert ann[name].read_only_hint is True, name
     for name in ("write_note", "log_session", "feedback"):
         assert ann[name].read_only_hint is False and ann[name].destructive_hint is False, name
+    assert not any("update" in n.lower() for n in ann)  # ops (check/apply update) is REST-only, never an MCP tool
+
+
+def test_ops_endpoints_need_admin_or_operator(live, monkeypatch):
+    base, tokens, _ = live
+    monkeypatch.delenv("MEMSERV_SOURCE", raising=False)
+    assert httpx.post(f"{base}/v1/ops/check-update", headers=H(tokens["hermes"])).status_code == 403
+    assert httpx.post(f"{base}/v1/ops/apply-update", headers=H(tokens["reader"])).status_code == 403
+    r = httpx.post(f"{base}/v1/ops/check-update", headers=H(tokens["panel"])).json()
+    assert r == {"checked": False, "reason": "no source checkout configured (MEMSERV_SOURCE); "
+                                             "set it in memserv.env, pointing at the git clone"}
+    r = httpx.post(f"{base}/v1/ops/check-update", headers=H(tokens["admin"])).json()
+    assert r["checked"] is False
+
+
+def test_operator_token_cannot_read_or_write_notes(live):
+    base, tokens, _ = live
+    r = httpx.get(f"{base}/v1/search", params={"q": "Watchdog"}, headers=H(tokens["panel"])).json()
+    assert r["abstained"] is True and r["results"] == []  # read=() on an operator token: nothing is visible
+    body = {"path": "00 OS/08 Agent Output/x.md", "content": FM.format(t="X", b="hello")}
+    assert httpx.post(f"{base}/v1/notes", json=body, headers=H(tokens["panel"])).status_code == 403

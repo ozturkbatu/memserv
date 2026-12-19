@@ -14,7 +14,8 @@ from pathlib import Path
 
 from .auth import LOCAL_ADMIN as LOCAL, Principal
 from .index import Index
-from .notes import sha_of, split_frontmatter
+from .notes import is_retired, sha_of, split_frontmatter
+from .policy import RETIRED_WORDS
 
 # Same lists as 00 OS/06 Scripts/vaultlint.py (a test keeps them in sync).
 ENTITY = {"person", "client", "contact", "deal", "project", "invoice", "meeting", "email", "decision", "context", "research"}
@@ -259,6 +260,49 @@ class Writer:
             except WriteError as e:
                 results.append({"path": path, "ok": False, "error": str(e)})
         return {"written": sum(1 for r in results if r["ok"]), "refused": sum(1 for r in results if not r["ok"]), "results": results}
+
+    # ---- hard delete: admin only, and only once a note is already retired ----
+    def remove_note(self, who: Principal, path: str, by: str) -> dict:
+        """Permanently remove a retired note. Admin only. The file is deleted and the deletion is committed to
+        the store's git history, so it is still recoverable there if ever truly needed, but it leaves the live
+        store (and every agent's view of it) for good."""
+        if not who.admin:
+            raise WriteError("hard-deleting a note requires an admin token", 403)
+        rel = normalize_path(path)
+        full = self.vault / rel
+        if not full.is_file() or full.is_symlink():
+            raise WriteError("no such note", 404)
+        current = full.read_text(encoding="utf-8")
+        status = split_frontmatter(current)[0].get("status")
+        if not is_retired(status, RETIRED_WORDS):
+            raise WriteError(f"only a retired note can be hard-deleted (this one is {status!r}); "
+                             "retire it first", 409)
+        with _write_lock, open(self._lockfile(), "w") as lf:
+            fcntl.flock(lf, fcntl.LOCK_EX)
+            full.unlink()
+        self.idx.reindex_path(rel)
+        env = {**os.environ, "GIT_AUTHOR_NAME": by, "GIT_AUTHOR_EMAIL": "memserv@localhost",
+               "GIT_COMMITTER_NAME": "memserv", "GIT_COMMITTER_EMAIL": "memserv@localhost"}
+        committed = False
+        if self.idx.policy.git_commit and (self.vault / ".git").exists():
+            try:
+                subprocess.run(["git", "-C", str(self.vault), "add", "--", rel], check=True, timeout=30,
+                               capture_output=True, env=env)
+                subprocess.run(["git", "-C", str(self.vault), "commit", "-q", "-m",
+                                f"memserv: hard-delete {rel} ({by})", "--", rel], check=True, timeout=30,
+                               capture_output=True, env=env)
+                committed = True
+            except (subprocess.SubprocessError, OSError):
+                committed = False
+        self.audit(who, "remove_note", rel, "ok", f"hard-deleted by {by}")
+        return {"path": rel, "deleted": True, "committed": committed}
+
+    def retired_notes(self, who: Principal) -> list[dict]:
+        """Every retired note this token can read: the candidates for an admin's hard-delete review."""
+        with self.idx.conn() as c:
+            rows = c.execute("SELECT path, title, business, status, date FROM notes WHERE retired=1 "
+                             "ORDER BY path").fetchall()
+        return [dict(r) for r in rows if who.can_read(r["path"])]
 
     # ---- bulk ingest: derived notes uploaded by an agent that converted the owner's files locally ----
     MAX_BATCH_ITEMS = 200

@@ -77,9 +77,9 @@ def _bfs_set(center: str, edges, depth: int) -> set[str]:
     return seen
 
 
-def backlinks(idx: Index, who: Principal, path: str) -> list[dict]:
+def backlinks(idx: Index, who: Principal, path: str, include_retired: bool = False) -> list[dict]:
     idx.sync_if_stale()
-    nodes = _visible_nodes(idx, who)
+    nodes = _visible_nodes(idx, who, include_retired=include_retired)
     with idx.conn() as c:
         rows = c.execute("SELECT src, kind FROM edges WHERE dst=?", (path,)).fetchall()
     out, seen = [], set()
@@ -90,13 +90,13 @@ def backlinks(idx: Index, who: Principal, path: str) -> list[dict]:
     return out
 
 
-def neighbors(idx: Index, who: Principal, path: str, depth: int = 1) -> dict:
-    return graph(idx, who, center=path, depth=max(1, min(depth, 4)))
+def neighbors(idx: Index, who: Principal, path: str, depth: int = 1, include_retired: bool = False) -> dict:
+    return graph(idx, who, center=path, depth=max(1, min(depth, 4)), include_retired=include_retired)
 
 
-def shortest_path(idx: Index, who: Principal, a: str, b: str) -> dict:
+def shortest_path(idx: Index, who: Principal, a: str, b: str, include_retired: bool = False) -> dict:
     idx.sync_if_stale()
-    nodes = _visible_nodes(idx, who)
+    nodes = _visible_nodes(idx, who, include_retired=include_retired)
     if a not in nodes or b not in nodes:
         return {"path": None, "error": "endpoint not found or not visible"}
     adj: dict[str, set[str]] = {}

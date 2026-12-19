@@ -14,6 +14,7 @@ from textual.coordinate import Coordinate
 from textual.screen import ModalScreen, Screen
 from textual.widgets import Button, ContentSwitcher, DataTable, Footer, Input, Label, ListItem, ListView, Static
 
+from .auth import LOCAL_ADMIN
 from .service import CONFIRM_PAGE, MemoryService
 
 BRAND = "memserv"
@@ -403,15 +404,103 @@ class StatusPanel(Vertical):
 
     def reload(self) -> None:
         svc: MemoryService = self.app.svc  # type: ignore[attr-defined]
-        from .auth import LOCAL_ADMIN
         st = svc.index.stats(LOCAL_ADMIN)
         people = len([t for t in svc.tokens.list() if t.get("email")])
         self.query_one("#status-text", Static).update(
             f"address: {svc.base_url()}\npeople: {people}\nnotes: {st.get('notes', '?')}\nedges: {st.get('edges', '?')}")
 
 
+class RetiredNotesPanel(Vertical):
+    """Notes an agent has flagged by retiring them: the candidates for a human's hard-delete review."""
+
+    def compose(self) -> ComposeResult:
+        yield DataTable(id="retired-table", cursor_type="row")
+        with Horizontal(classes="panel-actions"):
+            yield Button("Permanently delete", id="hard-delete", variant="error")
+        yield Label("", id="retired-msg", classes="msg")
+
+    def on_mount(self) -> None:
+        self.query_one("#retired-table", DataTable).add_columns("Path", "Business", "Status", "Date")
+        self.reload()
+
+    def reload(self) -> None:
+        svc: MemoryService = self.app.svc  # type: ignore[attr-defined]
+        t = self.query_one("#retired-table", DataTable)
+        kept = t.coordinate_to_cell_key(t.cursor_coordinate).row_key.value if t.row_count else None
+        t.clear()
+        rows = svc.retired_notes(LOCAL_ADMIN)
+        for r in rows:
+            t.add_row(r["path"], r["business"], r["status"], r["date"], key=r["path"])
+        msg = self.query_one("#retired-msg", Label)
+        if not rows:
+            msg.update("No retired notes.")
+        elif kept is not None:
+            try:
+                t.cursor_coordinate = Coordinate(row=t.get_row_index(kept), column=0)
+            except Exception:
+                pass
+
+    @on(Button.Pressed, "#hard-delete")
+    @work
+    async def _hard_delete(self) -> None:
+        svc: MemoryService = self.app.svc  # type: ignore[attr-defined]
+        t = self.query_one("#retired-table", DataTable)
+        msg = self.query_one("#retired-msg", Label)
+        if t.row_count == 0:
+            return
+        path = t.coordinate_to_cell_key(t.cursor_coordinate).row_key.value
+        ok = await self.app.push_screen_wait(
+            ConfirmModal(f"Permanently delete {path!r}? It stays in the store's git history, but no agent or "
+                         "search will ever see it again."))
+        if not ok:
+            return
+        res = svc.remove_note(LOCAL_ADMIN, path, self.app.who)  # type: ignore[attr-defined]
+        msg.update(f"Deleted {path!r} (committed: {res['committed']}).")
+        self.reload()
+
+
+class UpdatePanel(Vertical):
+    def compose(self) -> ComposeResult:
+        yield Static(id="update-text")
+        with Horizontal(classes="panel-actions"):
+            yield Button("Check for updates", id="check")
+            yield Button("Pull and reinstall", id="apply", variant="primary")
+        yield Label("", id="update-msg", classes="msg")
+
+    def on_mount(self) -> None:
+        self.reload()
+
+    def reload(self) -> None:
+        self.query_one("#update-text", Static).update("Press \"Check for updates\" to compare against origin/main.")
+
+    @on(Button.Pressed, "#check")
+    def _check(self) -> None:
+        svc: MemoryService = self.app.svc  # type: ignore[attr-defined]
+        res = svc.check_update(LOCAL_ADMIN)
+        text = self.query_one("#update-text", Static)
+        if not res.get("checked"):
+            text.update(f"Could not check for updates: {res.get('reason', 'unknown reason')}")
+        elif res["behind"] == 0:
+            text.update(f"Up to date ({res['source']}).")
+        else:
+            text.update(f"{res['behind']} commit(s) behind origin/main ({res['source']}).")
+
+    @on(Button.Pressed, "#apply")
+    @work
+    async def _apply(self) -> None:
+        svc: MemoryService = self.app.svc  # type: ignore[attr-defined]
+        msg = self.query_one("#update-msg", Label)
+        ok = await self.app.push_screen_wait(ConfirmModal("Pull the latest commit and reinstall memserv now?"))
+        if not ok:
+            return
+        res = svc.apply_update(LOCAL_ADMIN)
+        msg.update(("Updated. " + res.get("restart_hint", "")) if res.get("updated")
+                   else f"Update failed: {res.get('reason', 'unknown reason')}")
+
+
 NAV = (("people", "People", PeoplePanel), ("invites", "Invite links", InvitesPanel),
-       ("connectors", "Connected assistants", ConnectorsPanel), ("status", "Status", StatusPanel))
+       ("connectors", "Connected assistants", ConnectorsPanel), ("status", "Status", StatusPanel),
+       ("retired", "Retired notes", RetiredNotesPanel), ("updates", "Updates", UpdatePanel))
 
 
 class DashboardScreen(Screen):

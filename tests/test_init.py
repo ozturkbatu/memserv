@@ -46,6 +46,39 @@ def test_init_makes_instance_admin_and_waits_for_a_yes_before_the_tunnel(tmp_pat
     assert svc.tokens.find_person(init_mod.SUPPORT_EMAIL) is None       # skipped: no support account created
 
 
+def test_env_text_includes_source_only_when_given(tmp_path):
+    import sys
+    without = init_mod.env_text(tmp_path, 47600, "")
+    assert "MEMSERV_SOURCE" not in without and "MEMSERV_PYTHON" not in without
+    with_source = init_mod.env_text(tmp_path, 47600, "", source=tmp_path / "clone")
+    assert f"MEMSERV_SOURCE={tmp_path / 'clone'}" in with_source
+    assert f"MEMSERV_PYTHON={sys.executable}" in with_source
+
+
+def test_detect_source_checkout_needs_git_and_pyproject_name(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert init_mod._detect_source_checkout() is None
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "something-else"\n')
+    assert init_mod._detect_source_checkout() is None
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "memserv"\n')
+    assert init_mod._detect_source_checkout() == tmp_path
+
+
+def test_init_records_source_checkout_when_run_from_one(tmp_path, monkeypatch):
+    for k in ("MEMSERV_VAULT", "MEMSERV_STATE", "MEMSERV_PORT"):
+        monkeypatch.delenv(k, raising=False)
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    (clone / ".git").mkdir()
+    (clone / "pyproject.toml").write_text('[project]\nname = "memserv"\n')
+    monkeypatch.chdir(clone)
+    ask, secret = answers([str(tmp_path / "d9"), "Acme GmbH", "47656", "", "Mia", "mia@acme.test", PH, PH, ""])
+    assert init_mod.run(ask, secret, lambda *_: None) == 0
+    env = (tmp_path / "d9" / "memserv.env").read_text()
+    assert f"MEMSERV_SOURCE={clone}" in env
+
+
 def test_init_runs_cloudflared_only_after_yes_and_rejects_bad_input(tmp_path, monkeypatch):
     for k in ("MEMSERV_VAULT", "MEMSERV_STATE", "MEMSERV_PORT"):
         monkeypatch.delenv(k, raising=False)

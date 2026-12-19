@@ -138,19 +138,32 @@ class MemoryService:
                 "sha": row["sha"], "content": text[:max_chars], "truncated": len(text) > max_chars,
                 "backlinks": len(bl)}
 
-    def list_notes(self, who: Principal, prefix: str = "", limit: int = 100) -> list[dict]:
+    def list_notes(self, who: Principal, prefix: str = "", limit: int = 100, business: str | None = None,
+                   type: str | None = None, status: str | None = None, include_retired: bool = False) -> list[dict]:
         self.index.sync_if_stale()
         with self.index.conn() as c:
-            rows = c.execute("SELECT path,title,type,business,status,visibility FROM notes WHERE path LIKE ? "
+            rows = c.execute("SELECT path,title,type,business,status,visibility,retired FROM notes WHERE path LIKE ? "
                              "ORDER BY path LIMIT ?", (prefix.replace("%", "") + "%", 2000)).fetchall()
-        out = [dict(r) for r in rows if who.can_read(r["path"]) and who.sees(r["visibility"])]
+        out = []
+        for r in rows:
+            if not (who.can_read(r["path"]) and who.sees(r["visibility"])):
+                continue
+            if business and r["business"] != business:
+                continue
+            if type and r["type"] != type:
+                continue
+            if status and r["status"] != status:
+                continue
+            if not include_retired and r["retired"]:
+                continue
+            out.append({k: r[k] for k in ("path", "title", "type", "business", "status", "visibility")})
         return out[:max(1, min(limit, 500))]
 
     # ---- graph ----------------------------------------------------------
     def graph(self, who, **kw): return g.graph(self.index, who, **kw)
-    def backlinks(self, who, path): return g.backlinks(self.index, who, path)
-    def neighbors(self, who, path, depth=1): return g.neighbors(self.index, who, path, depth)
-    def graph_path(self, who, a, b): return g.shortest_path(self.index, who, a, b)
+    def backlinks(self, who, path, include_retired=False): return g.backlinks(self.index, who, path, include_retired)
+    def neighbors(self, who, path, depth=1, include_retired=False): return g.neighbors(self.index, who, path, depth, include_retired)
+    def graph_path(self, who, a, b, include_retired=False): return g.shortest_path(self.index, who, a, b, include_retired)
 
     # ---- writing --------------------------------------------------------
     def write_note(self, who, path, content, mode="create", expected_sha=None):
@@ -158,6 +171,30 @@ class MemoryService:
 
     def log_session(self, who, harness, title, summary, business, client=None):
         return self.writer.log_session(who, harness, title, summary, business, client)
+
+    # ---- self-update: local (memserv admin) and, scoped, from an operator token ------
+    def check_update(self, who: Principal) -> dict:
+        if not (who.admin or who.operator):
+            raise WriteError("checking for updates requires an admin or operator token", 403)
+        from . import updater
+        return updater.check()
+
+    def apply_update(self, who: Principal) -> dict:
+        if not (who.admin or who.operator):
+            raise WriteError("applying an update requires an admin or operator token", 403)
+        from . import updater
+        res = updater.apply()
+        self.writer.audit(who, "apply_update", None, "ok" if res.get("updated") else "failed",
+                          res.get("reason", ""))
+        return res
+
+    # ---- admin-only hard delete (human only, never agent-reachable) ------
+    def retired_notes(self, who: Principal) -> list[dict]:
+        self.index.sync_if_stale()
+        return self.writer.retired_notes(who)
+
+    def remove_note(self, who: Principal, path: str, by: str) -> dict:
+        return self.writer.remove_note(who, path, by)
 
     # ---- ontology confirmation by a person, in a browser ------------------------------
     def request_confirmation(self, who: Principal, path: str) -> dict:

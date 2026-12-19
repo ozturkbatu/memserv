@@ -59,3 +59,25 @@ def test_update_scopes_keeps_token_valid(tmp_path):
     assert not ts.update("nope", write=["**"])
     with pytest.raises(ValueError):
         ts.update("a", max_visibility="secret")
+
+
+def test_operator_token_is_structurally_neutered(tmp_path):
+    """Even a misconfigured operator token (read/write/admin set anyway) ends up with none of that: verify()
+    forces every other scope off, so it can never be used for anything but the ops endpoints."""
+    ts = TokenStore(tmp_path / "t.json")
+    tok = ts.create("panel", read=["**"], write=["**"], admin=True, ingest=True, operator=True)
+    p = ts.verify(tok)
+    assert p.operator is True
+    assert p.admin is False and p.ingest is False
+    assert not p.can_read("anything.md") and not p.can_write("anything.md")
+    assert any(t["operator"] for t in ts.list() if t["name"] == "panel")
+
+
+def test_operator_flag_toggles_via_update(tmp_path):
+    ts = TokenStore(tmp_path / "t.json")
+    tok = ts.create("panel")
+    assert ts.verify(tok).operator is False
+    ts.update("panel", operator=True)
+    assert ts.verify(tok).operator is True
+    ts.update("panel", operator=False)
+    assert ts.verify(tok).operator is False

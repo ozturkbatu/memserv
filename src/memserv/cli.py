@@ -83,6 +83,9 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--max-visibility", default="internal", choices=["public", "internal", "private"])
     c.add_argument("--admin", action="store_true", help="may write protected rule files")
     c.add_argument("--ingest", action="store_true", help="may upload and delete derived (ingested) notes in bulk")
+    c.add_argument("--operator", action="store_true",
+                   help="may only call the update-check/update-apply endpoints; everything else is refused, "
+                        "whatever --read/--write/--admin/--ingest say")
     u = tsub.add_parser("update", help="change scopes of an existing token")
     u.add_argument("name")
     u.add_argument("--read", nargs="*")
@@ -90,6 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     u.add_argument("--max-visibility", choices=["public", "internal", "private"])
     u.add_argument("--admin", choices=["yes", "no"])
     u.add_argument("--ingest", choices=["yes", "no"])
+    u.add_argument("--operator", choices=["yes", "no"])
     u.add_argument("--email", help="the person's sign-in email")
     u.add_argument("--role", choices=["admin", "user"], help="admin may confirm the structure, invite and remove people")
     k = tsub.add_parser("revoke-connectors", help="end every ChatGPT or Claude.ai connection a person approved")
@@ -201,13 +205,14 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(svc.writer.snapshot()))
     elif a.cmd == "token":
         if a.tcmd == "create":
-            tok = svc.tokens.create(a.name, a.read, a.write, a.max_visibility, a.admin, a.ingest)
+            tok = svc.tokens.create(a.name, a.read, a.write, a.max_visibility, a.admin, a.ingest, operator=a.operator)
             print(tok)  # shown once; only the hash is stored
             print("Store this token now; it cannot be shown again.", file=sys.stderr)
         elif a.tcmd == "update":
             adm = None if a.admin is None else a.admin == "yes"
             ing = None if a.ingest is None else a.ingest == "yes"
-            ok = svc.tokens.update(a.name, a.read, a.write, a.max_visibility, adm, ing, a.email, a.role)
+            op = None if a.operator is None else a.operator == "yes"
+            ok = svc.tokens.update(a.name, a.read, a.write, a.max_visibility, adm, ing, a.email, a.role, op)
             print("updated" if ok else "no such token")
             return 0 if ok else 1
         elif a.tcmd == "connectors":

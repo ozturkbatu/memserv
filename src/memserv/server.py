@@ -146,9 +146,11 @@ def build_mcp(svc: MemoryService) -> MCPServer:
         return guard(lambda: svc.read(current(), path, max_chars))
 
     @mcp.tool(annotations=READ_ONLY)
-    def list_notes(prefix: str = "", limit: int = 100) -> list[dict]:
-        """List notes whose path starts with prefix."""
-        return svc.list_notes(current(), prefix, limit)
+    def list_notes(prefix: str = "", limit: int = 100, business: str | None = None, type: str | None = None,
+                   status: str | None = None, include_retired: bool = False) -> list[dict]:
+        """List notes whose path starts with prefix. Archived/superseded notes are excluded unless include_retired is set."""
+        return svc.list_notes(current(), prefix, limit, business=business, type=type, status=status,
+                              include_retired=include_retired)
 
     @mcp.tool(annotations=ADDITIVE)
     def write_note(path: str, content: str, mode: str = "create", expected_sha: str | None = None) -> dict:
@@ -178,19 +180,19 @@ def build_mcp(svc: MemoryService) -> MCPServer:
         return guard(lambda: svc.feedback(current(), path, verdict, session))
 
     @mcp.tool(annotations=READ_ONLY)
-    def backlinks(path: str) -> list[dict]:
+    def backlinks(path: str, include_retired: bool = False) -> list[dict]:
         """Notes that link to this note."""
-        return svc.backlinks(current(), path)
+        return svc.backlinks(current(), path, include_retired)
 
     @mcp.tool(annotations=READ_ONLY)
-    def neighbors(path: str, depth: int = 1) -> dict:
+    def neighbors(path: str, depth: int = 1, include_retired: bool = False) -> dict:
         """Linked notes around a note, up to depth hops. Returns nodes and typed edges."""
-        return svc.neighbors(current(), path, depth)
+        return svc.neighbors(current(), path, depth, include_retired)
 
     @mcp.tool(annotations=READ_ONLY)
-    def graph_path(a: str, b: str) -> dict:
+    def graph_path(a: str, b: str, include_retired: bool = False) -> dict:
         """Shortest link path between two notes."""
-        return svc.graph_path(current(), a, b)
+        return svc.graph_path(current(), a, b, include_retired)
 
     @mcp.tool(annotations=READ_ONLY)
     def stats() -> dict:
@@ -299,8 +301,10 @@ def create_app(svc: MemoryService, settings: Settings) -> FastAPI:
         return svc.search(p, q, limit=limit, business=business, type=type, include_retired=include_retired)
 
     @app.get("/v1/notes")
-    def list_notes(prefix: str = "", limit: int = 100, p: Principal = Depends(who)):
-        return svc.list_notes(p, prefix, limit)
+    def list_notes(prefix: str = "", limit: int = 100, business: str | None = None, type: str | None = None,
+                   status: str | None = None, include_retired: bool = False, p: Principal = Depends(who)):
+        return svc.list_notes(p, prefix, limit, business=business, type=type, status=status,
+                              include_retired=include_retired)
 
     @app.get("/v1/notes/{path:path}")
     def read_note(path: str, max_chars: int = 40000, p: Principal = Depends(who)):
@@ -490,20 +494,30 @@ def create_app(svc: MemoryService, settings: Settings) -> FastAPI:
                          center=center, depth=depth, max_nodes=max_nodes)
 
     @app.get("/v1/backlinks")
-    def backlinks(path: str, p: Principal = Depends(who)):
-        return svc.backlinks(p, path)
+    def backlinks(path: str, include_retired: bool = False, p: Principal = Depends(who)):
+        return svc.backlinks(p, path, include_retired)
 
     @app.get("/v1/neighbors")
-    def neighbors(path: str, depth: int = Query(1, ge=1, le=4), p: Principal = Depends(who)):
-        return svc.neighbors(p, path, depth)
+    def neighbors(path: str, depth: int = Query(1, ge=1, le=4), include_retired: bool = False, p: Principal = Depends(who)):
+        return svc.neighbors(p, path, depth, include_retired)
 
     @app.get("/v1/graph/path")
-    def graph_path(a: str, b: str, p: Principal = Depends(who)):
-        return svc.graph_path(p, a, b)
+    def graph_path(a: str, b: str, include_retired: bool = False, p: Principal = Depends(who)):
+        return svc.graph_path(p, a, b, include_retired)
 
     @app.get("/v1/stats")
     def stats(p: Principal = Depends(who)):
         return svc.index.stats()
+
+    # ---- ops: update check/apply. Admin (locally, in memserv admin) or a narrowly-scoped operator token
+    # (a future remote operator panel, with no SSH access to this host). Not an MCP tool: never agent-reachable. ----
+    @app.post("/v1/ops/check-update")
+    def ops_check_update(p: Principal = Depends(who)):
+        return svc.check_update(p)
+
+    @app.post("/v1/ops/apply-update")
+    def ops_apply_update(p: Principal = Depends(who)):
+        return svc.apply_update(p)
 
     @app.get("/v1/changes")
     async def changes(request: Request, p: Principal = Depends(who)):
