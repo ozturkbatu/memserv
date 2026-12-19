@@ -44,7 +44,15 @@
     const areas = new Map(), subs = new Map();
     const colorOf = (a) => PALETTE[[...areas.keys()].indexOf(a) % PALETTE.length];
     rest.forEach((n) => {
-      const s = segs(n), a = s[0] || "(root)";
+      const s = segs(n);
+      if (s.length === 0) {  // no subfolder (e.g. a navigation hub): belongs to no area, stays close to the root itself
+        add({ id: n.id, parent: "root", kind: "note", title: n.title, path: n.path, note: n,
+              r: 5 + Math.min(4, (n.degree || 0) * 0.7), color: root.color, area: "",
+              label: short(n.title.replace(/\.(md|pdf|docx|xlsx|pptx|csv|html)$/i, ""), 30) });
+        links.push({ s: "root", t: n.id, kind: "area", len: 110 });
+        return;
+      }
+      const a = s[0];
       if (!areas.has(a)) {
         areas.set(a, add({ id: "a:" + a, parent: "root", kind: "area", title: nice(a), r: 13, label: nice(a) }));
         areas.get(a).color = colorOf(a);
@@ -80,6 +88,10 @@
   function simulate() {
     let alpha = 1;
     const L = links.map((l) => ({ a: byId.get(l.s), b: byId.get(l.t), len: l.len, kind: l.kind }));
+    // a note referenced from many others (a navigation hub, say) would otherwise be pulled by every one of those
+    // links at full strength and dragged into the middle of everything; split its pull across its reference count
+    const linkDeg = new Map();
+    L.forEach((l) => { if (l.kind === "link") { linkDeg.set(l.a, (linkDeg.get(l.a) || 0) + 1); linkDeg.set(l.b, (linkDeg.get(l.b) || 0) + 1); } });
     function tick() {
       alpha *= 0.985;
       for (let i = 0; i < nodes.length; i++) {
@@ -93,7 +105,8 @@
       }
       L.forEach((l) => {
         const dx = l.b.x - l.a.x, dy = l.b.y - l.a.y, d = Math.hypot(dx, dy) || 1;
-        const k = (l.kind === "link" ? 0.012 : 0.07) * alpha * (d - l.len) / d;
+        let k = (l.kind === "link" ? 0.012 : 0.07) * alpha * (d - l.len) / d;
+        if (l.kind === "link") k /= Math.sqrt(Math.max(linkDeg.get(l.a) || 1, linkDeg.get(l.b) || 1));
         l.a.vx += dx * k; l.a.vy += dy * k; l.b.vx -= dx * k; l.b.vy -= dy * k;
       });
       nodes.forEach((n) => {
@@ -140,7 +153,7 @@
   }
 
   function tip(n, e) {
-    const t = $("tip"); t.textContent = n.kind === "note" ? `${n.title}  ·  ${n.area}` : n.title; t.classList.remove("hidden");
+    const t = $("tip"); t.textContent = n.kind === "note" ? (n.area ? `${n.title}  ·  ${n.area}` : n.title) : n.title; t.classList.remove("hidden");
     t.style.left = e.clientX + 12 + "px"; t.style.top = e.clientY + 12 + "px";
   }
 
@@ -169,7 +182,7 @@
 
   async function panel(n) {
     $("panel").classList.remove("hidden"); $("p-title").textContent = n.title;
-    const meta = n.kind === "note" ? `${n.area} · ${n.path}` : n.kind === "root" ? "The company structure agreed with the owner" : n.kind === "area" ? "Area (a folder of the company's drive)" : "Sub-area";
+    const meta = n.kind === "note" ? (n.area ? `${n.area} · ${n.path}` : n.path) : n.kind === "root" ? "The company structure agreed with the owner" : n.kind === "area" ? "Area (a folder of the company's drive)" : "Sub-area";
     $("p-meta").textContent = meta; const txt = $("p-text"); txt.textContent = "";
     if (n.kind === "area" || n.kind === "sub") {
       const kids = nodes.filter((m) => links.some((l) => l.s === n.id && l.t === m.id && m.kind === "note"));
