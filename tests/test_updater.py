@@ -107,8 +107,8 @@ def test_apply_restarts_itself_on_linux_when_sudo_allows_it(repos, monkeypatch):
     _git("add", "-A", cwd=origin)
     _git("commit", "-q", "-m", "second", cwd=origin)
     res = updater.apply()
-    assert res == {"updated": True, "restart_needed": False, "restarted": True}
-    assert ["sudo", "-n", "systemctl", "restart", "memserv"] in calls
+    assert res == {"updated": True, "restart_needed": False, "restart_requested": True}
+    assert ["sudo", "-n", "systemctl", "--no-block", "restart", "memserv"] in calls
 
 
 def test_apply_falls_back_to_a_hint_when_sudo_is_not_granted(repos, monkeypatch):

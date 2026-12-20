@@ -198,7 +198,10 @@ def _updates(svc, ask, say):
         return
     out = svc.apply_update(LOCAL_ADMIN)
     if out.get("updated"):
-        say("Updated. " + out.get("restart_hint", ""))
+        note = out.get("restart_hint") or ("Restart requested automatically; check `memserv admin` status in a "
+                                           "few seconds to confirm it came back up." if out.get("restart_requested")
+                                           else "")
+        say("Updated. " + note)
     else:
         say(f"Update failed: {out.get('reason', 'unknown reason')}")
 

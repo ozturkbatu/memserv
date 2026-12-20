@@ -62,9 +62,14 @@ def apply() -> dict:
         # -n: fail at once if this needs a password, rather than hang (there is no terminal to type one into
         # when this runs unattended over the ops endpoint). Only works if the admin granted a scoped
         # NOPASSWD rule for exactly this command, e.g. during `memserv init`'s managed-service consent step.
-        restarted = _run(["sudo", "-n", "systemctl", "restart", "memserv"], timeout=30)
-        if restarted.returncode == 0:
-            return {"updated": True, "restart_needed": False, "restarted": True}
+        # --no-block: return as soon as systemd accepts the job, not once it completes. A blocking restart
+        # would make systemd tear down this very process while it waits for its own command to return, so
+        # the exit code it would read back is never trustworthy either way - accepted is all this can honestly
+        # confirm; whether it actually came back up is for whoever calls this to find out by other means
+        # (e.g. polling /v1/health), not something this call can see from inside the process being replaced.
+        restart = _run(["sudo", "-n", "systemctl", "--no-block", "restart", "memserv"], timeout=30)
+        if restart.returncode == 0:
+            return {"updated": True, "restart_needed": False, "restart_requested": True}
     return {"updated": True, "restart_needed": True,
             "restart_hint": "Restart the memserv service for this to take effect: "
                             "`sudo systemctl restart memserv` (Linux) or restart the launchd job (macOS)."}

@@ -499,8 +499,12 @@ class UpdatePanel(Vertical):
         if not ok:
             return
         res = svc.apply_update(LOCAL_ADMIN)
-        msg.update(("Updated. " + res.get("restart_hint", "")) if res.get("updated")
-                   else f"Update failed: {res.get('reason', 'unknown reason')}")
+        if res.get("updated"):
+            note = res.get("restart_hint") or ("Restart requested automatically; check Status in a few seconds "
+                                               "to confirm it came back up." if res.get("restart_requested") else "")
+            msg.update("Updated. " + note)
+        else:
+            msg.update(f"Update failed: {res.get('reason', 'unknown reason')}")
 
 
 class SessionsPanel(Vertical):
